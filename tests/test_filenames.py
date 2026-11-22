@@ -1,0 +1,61 @@
+from __future__ import annotations
+
+import pytest
+
+from crawler import safe_filename
+from crawler import slugify
+from crawler import split_extension
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("report.pdf", ("report", ".pdf")),
+        ("backup.tar.gz", ("backup", ".tar.gz")),
+        (".env", (".env", "")),
+        ("README", ("README", "")),
+        ("v1.2 final", ("v1.2 final", "")),
+    ],
+)
+def test_split_extension(name: str, expected: tuple[str, str]) -> None:
+    assert split_extension(name) == expected
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("a:b?.pdf", "a_b_.pdf"),
+        ("CON.txt", "CON_.txt"),
+        ("notes. ", "notes"),
+        ("  two   spaces .txt", "two spaces .txt"),
+        ("", "_"),
+    ],
+)
+def test_safe_filename_repairs_names(name: str, expected: str) -> None:
+    assert safe_filename(name) == expected
+
+
+def test_safe_filename_shortens_the_stem_and_keeps_the_extension() -> None:
+    result = safe_filename("x" * 300 + ".docx", max_length=50)
+
+    assert len(result) == 50
+    assert result.endswith(".docx")
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Invoice Acme March 2024", "invoice-acme-march-2024"),
+        ("İstanbul Şirket Raporu", "istanbul-sirket-raporu"),
+        ("Çal\u0131şma_Ğüö", "calisma-guo"),
+        ("Straße Øl", "strasse-ol"),
+        ("Отчёт 2024", "отчет-2024"),
+        ("--", ""),
+    ],
+)
+def test_slugify(text: str, expected: str) -> None:
+    assert slugify(text) == expected
+
+
+def test_slugify_takes_a_separator() -> None:
+    assert slugify("Q1 Report", separator="_") == "q1_report"

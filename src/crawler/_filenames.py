@@ -1,0 +1,145 @@
+"""File names that are valid on every platform, and lowercase slugs of names.
+
+`safe_filename` repairs a name so that Windows, macOS and Linux all accept it.
+`slugify` turns text into lowercase words joined by hyphens, transliterating
+accented Latin letters (including Turkish, German and Nordic ones) to ASCII and
+keeping letters of other scripts as they are.
+"""
+
+from __future__ import annotations
+
+import re
+import unicodedata
+
+__all__ = [
+    "WINDOWS_RESERVED_NAMES",
+    "safe_filename",
+    "slugify",
+    "split_extension",
+]
+
+WINDOWS_RESERVED_NAMES: frozenset[str] = frozenset(
+    {
+        "con",
+        "prn",
+        "aux",
+        "nul",
+        "com1",
+        "com2",
+        "com3",
+        "com4",
+        "com5",
+        "com6",
+        "com7",
+        "com8",
+        "com9",
+        "lpt1",
+        "lpt2",
+        "lpt3",
+        "lpt4",
+        "lpt5",
+        "lpt6",
+        "lpt7",
+        "lpt8",
+        "lpt9",
+    }
+)
+
+# Characters Windows refuses in file names, plus the ASCII control characters.
+_FORBIDDEN = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+_WHITESPACE = re.compile(r"\s+")
+_SLUG_SEPARATORS = re.compile(r"[^\w]+|_+")
+# Letters that Unicode decomposition does not reduce to ASCII.
+_TRANSLITERATIONS: dict[str, str] = {
+    "\u0131": "i",  # dotless i
+    "ß": "ss",
+    "æ": "ae",
+    "Æ": "ae",
+    "ø": "o",
+    "Ø": "o",
+    "œ": "oe",
+    "Œ": "oe",
+    "ł": "l",
+    "Ł": "l",
+    "đ": "d",
+    "Đ": "d",
+    "ð": "d",
+    "þ": "th",
+}
+# Extensions made of two parts that must stay together.
+_DOUBLE_EXTENSIONS = (".tar.gz", ".tar.bz2", ".tar.xz")
+_MAX_EXTENSION_LENGTH = 10
+
+
+def split_extension(name: str) -> tuple[str, str]:
+    """Split `name` into its stem and extension, keeping `.tar.gz` together.
+
+    A leading dot does not start an extension (`.env` has none), and a suffix
+    longer than ten characters or containing a space is not an extension.
+    """
+    lowered = name.lower()
+    for double in _DOUBLE_EXTENSIONS:
+        if lowered.endswith(double) and len(name) > len(double):
+            return name[: -len(double)], name[-len(double) :]
+
+    dot = name.rfind(".")
+    if dot <= 0:
+        return name, ""
+    extension = name[dot:]
+    if len(extension) > _MAX_EXTENSION_LENGTH or " " in extension:
+        return name, ""
+    return name[:dot], extension
+
+
+def safe_filename(name: str, *, max_length: int = 200, replacement: str = "_") -> str:
+    """Return `name` changed as little as needed to be valid on every platform.
+
+    Characters Windows forbids are replaced with `replacement`, whitespace runs
+    become one space, trailing dots and spaces are removed, Windows device names
+    such as `CON` get a trailing underscore, and the stem is shortened so that
+    the whole name fits in `max_length` characters. The extension is kept. An
+    empty result becomes `"_"`.
+    """
+    normalized = unicodedata.normalize("NFC", name)
+    cleaned = _FORBIDDEN.sub(replacement, normalized)
+    cleaned = _WHITESPACE.sub(" ", cleaned).strip().rstrip(". ")
+    if not cleaned:
+        return "_"
+
+    stem, extension = split_extension(cleaned)
+    if stem.lower() in WINDOWS_RESERVED_NAMES:
+        stem = f"{stem}_"
+    room = max(1, max_length - len(extension))
+    if len(stem) > room:
+        stem = stem[:room].rstrip(". ")
+    if not stem:
+        stem = "_"
+    return f"{stem}{extension}"
+
+
+def slugify(text: str, *, separator: str = "-") -> str:
+    """Return `text` as lowercase words joined by `separator`.
+
+    Accented Latin letters become plain ASCII (`Şirket Raporu` -> `sirket-raporu`),
+    letters of other scripts are kept, and every run of other characters becomes
+    one separator. An empty result becomes `""`.
+    """
+    transliterated = _transliterate(text)
+    words = _SLUG_SEPARATORS.split(transliterated.lower())
+    kept: list[str] = []
+    for word in words:
+        if word:
+            kept.append(word)
+    return separator.join(kept)
+
+
+def _transliterate(text: str) -> str:
+    replaced: list[str] = []
+    for character in text:
+        replaced.append(_TRANSLITERATIONS.get(character, character))
+    decomposed = unicodedata.normalize("NFKD", "".join(replaced))
+    letters: list[str] = []
+    for character in decomposed:
+        if not unicodedata.combining(character):
+            letters.append(character)
+    return unicodedata.normalize("NFC", "".join(letters))
