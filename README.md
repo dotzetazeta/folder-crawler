@@ -1,9 +1,9 @@
 # Crawler
 
 Fast, low-memory file crawler for local disks. It scans a directory once, then lets you
-search, categorize, deduplicate, move, rename, clean, compress and bundle the files it
-found. Built as the scanning layer for a file organizer, but usable on its own, as a
-library or from the command line.
+search, categorize, deduplicate, move, copy, rename, clean, compress and bundle the
+files it found. Built as the scanning layer for a file organizer, but usable on its own,
+as a library or from the command line.
 
 - Handles any file type: Python code, documents, images, audio, video, archives and more.
 - Scans every file by default, hidden ones included. Filters and ignored directories are
@@ -105,6 +105,7 @@ Every command accepts these.
 | `dedupe`                                        | List duplicates and optionally remove them        |
 | `remove-empty-dirs`                             | Remove empty directories                          |
 | `move [FILE...] --to DIR`                       | Move files into a directory                       |
+| `copy [FILE...] --to DIR`                       | Copy files into a directory                       |
 | `remove [PATH...]`                              | Permanently delete files or directories           |
 | `rename PATTERN REPLACEMENT [FILE...]`          | Replace text in file names                        |
 | `rename-case [FILE...] --to {snake,camel,pascal}` | Change the naming style of file names           |
@@ -135,12 +136,13 @@ crawler find --name IMG_ | crawler rename IMG_ photo_ | crawler rename-case --to
 Each step of a pipe needs its own `crawler`, because the shell starts every program
 after `|` on its own.
 
-**Chain options.** `find`, `move`, `rename`, `rename-case`, `compress` and `extract`
-accept steps that run after the command, in the order you give them:
+**Chain options.** `find`, `move`, `copy`, `rename`, `rename-case`, `compress` and
+`extract` accept steps that run after the command, in the order you give them:
 
 | Option                          | Step                                                          |
 |---------------------------------|---------------------------------------------------------------|
 | `--move-to DIR`                 | Move the paths into `DIR`                                     |
+| `--copy-to DIR`                 | Copy the paths into `DIR`; the next step gets the copies      |
 | `--rename PATTERN REPLACEMENT`  | Replace text in the file names (`--regex` on `rename` applies) |
 | `--rename-case CASE`            | Rename to `snake`, `camel` or `pascal`                        |
 | `--compress ARCHIVE`            | Put the paths into `ARCHIVE`; the next step gets the archive  |
@@ -150,13 +152,18 @@ accept steps that run after the command, in the order you give them:
 crawler find --ext log --root D:/ --remove
 crawler find --regex "invoice_.*\.docx$" --compress invoices.zip --move-to F:/archive
 crawler find --name IMG_ --rename IMG_ photo_ --rename-case snake --dry-run
+crawler find --ext pst ost --root E:/ --move-to E:/Mail --unique-names --dry-run
+crawler find --ext pst ost --root E:/ --copy-to E:/Mail --unique-names
 crawler extract photos.zip --to tmp --rename-case snake
 ```
 
-`--dry-run` and `--overwrite` apply to every step. Paths that arrive at `compress` from a
-pipe or an earlier step are stored relative to `--root` when you give one, or else to
-the deepest folder that holds them all, so folder structure is kept and names do not
-collide.
+`--dry-run`, `--overwrite` and `--unique-names` apply to every step. With
+`--unique-names`, a file whose name is already taken in the target directory is moved or
+copied under the first free numbered name (`mail.pst`, `mail-01.pst`, `mail-02.pst`,
+...) instead of being skipped, so nothing is skipped or replaced; it cannot be combined
+with `--overwrite`. Paths that arrive at `compress` from a pipe or an earlier step are
+stored relative to `--root` when you give one, or else to the deepest folder that holds
+them all, so folder structure is kept and names do not collide.
 
 ### Examples by command
 
@@ -168,7 +175,8 @@ crawler tree --hide-hidden --quiet --to-file tree.md
 
 # find filters: --name, --ext, --category, --glob, --regex, --modified-after,
 #   --modified-before, --min-size, --max-size
-# find output: --write-to FILE, --quiet; chain steps as above, --overwrite, --dry-run
+# find output: --write-to FILE, --quiet; chain steps as above, --overwrite,
+#   --unique-names, --dry-run
 crawler find --root ~/Downloads                         # every file
 crawler find --ext py md --name test
 crawler find --category images --modified-after 2024-01-01
@@ -188,8 +196,12 @@ crawler dedupe --root ~/Pictures
 crawler dedupe --by name
 crawler dedupe --remove --keep last --sort-by date --dry-run
 
-# move: --to DIR, --overwrite, --dry-run; remove: --dry-run
+# move and copy: --to DIR, --overwrite or --unique-names, --dry-run; remove: --dry-run
 crawler move a.txt b.txt --to ~/Sorted --overwrite
+crawler move a/mail.pst b/mail.pst --to E:/Mail --unique-names  # mail.pst, mail-01.pst
+crawler copy report.docx --to ~/Backup                 # skipped if the name is taken
+crawler copy a/mail.pst b/mail.pst --to E:/Mail --unique-names
+crawler find --category images | crawler copy --to F:/photos --dry-run
 crawler remove old.zip build --dry-run
 
 # rename: --regex, --overwrite, --dry-run; rename-case: --to CASE, --dry-run
@@ -321,7 +333,7 @@ Empty files are ignored when comparing by content. `keep` picks the first or las
 each group in the crawler's sort order. Files inside version control data or Python
 environments are listed but never deleted, and never cause another copy to be deleted.
 
-### Move, rename and delete
+### Move, copy, rename and delete
 
 All of these keep `file_paths` in step with the disk, even when they are interrupted,
 and accept `dry_run=True`.
@@ -329,6 +341,12 @@ and accept `dry_run=True`.
 ```python
 crawler.move(crawler.find(FileFilter(category="images")), "~/Sorted/images")
 crawler.move(["a.txt"], "~/Sorted", overwrite=True)  # replace existing targets
+crawler.move(  # never skip or replace: a taken name becomes mail-01.pst, mail-02.pst
+    crawler.find(FileFilter(extensions=[".pst", ".ost"])), "E:/Mail", unique_names=True
+)
+crawler.copy(["report.docx"], "~/Backup")  # skipped when ~/Backup/report.docx exists
+crawler.copy(["report.docx"], "~/Backup", overwrite=True)  # replace it
+crawler.copy(["a/mail.pst", "b/mail.pst"], "E:/Mail", unique_names=True)
 
 crawler.batch_rename(crawler.find(FileFilter(name="IMG_")), "IMG_", "photo_")
 crawler.batch_rename(paths, r"\s+", "_", regex=True)  # regular expression
@@ -340,10 +358,16 @@ crawler.remove(["~/Downloads/old.zip", "build"])  # permanent delete, no trash
 crawler.remove_empty_dirs()  # deepest first
 ```
 
-`move` returns the new paths, `batch_rename` and `rename_case` return
-`(old_path, new_path)` pairs, and `remove` and `remove_empty_dirs` return the removed
-paths. A file is skipped when its target already exists, unless `move(...,
-overwrite=True)`. A case-only rename works on case-insensitive file systems too.
+`move` returns the new paths and `copy` the paths of the copies, `batch_rename` and
+`rename_case` return `(old_path, new_path)` pairs, and `remove` and `remove_empty_dirs`
+return the removed paths. For `move` and `copy`, a file is skipped when its target
+already exists, unless `overwrite=True` replaces the target or `unique_names=True` moves
+or copies the file under the first free numbered name (see `UniqueNames` below). Names
+are compared without regard to case, `move` leaves files already in `destination` as
+they are, and passing both `overwrite` and `unique_names` raises `ValueError`. `copy`
+keeps modification times, writes each file under a temporary name and renames it once
+complete, copies directories with their contents, and adds the copies below the root to
+`file_paths`. A case-only rename works on case-insensitive file systems too.
 
 ### Cleaning caches
 
@@ -455,7 +479,8 @@ of an archive passed as a file object.
 ### File names
 
 ```python
-from crawler import WINDOWS_RESERVED_NAMES, safe_filename, slugify, split_extension
+from crawler import WINDOWS_RESERVED_NAMES, UniqueNames, safe_filename, slugify
+from crawler import split_extension
 
 safe_filename("Q1: budget?.xlsx")  # 'Q1_ budget_.xlsx'
 safe_filename("CON.txt")  # 'CON_.txt'
@@ -470,6 +495,12 @@ slugify("Q1 Report", separator="_")  # 'q1_report'
 split_extension("backup.tar.gz")  # ('backup', '.tar.gz')
 split_extension(".env")  # ('.env', '')
 "nul" in WINDOWS_RESERVED_NAMES  # True
+
+names = UniqueNames("E:/Mail")  # E:/Mail already holds mail.pst
+names.reserve("box.ost")  # 'box.ost'
+names.reserve("Mail.pst")  # 'Mail-01.pst'
+names.reserve("mail.pst")  # 'mail-02.pst'
+names.reserve("backup.tar.gz")  # 'backup.tar.gz'; a clash gives 'backup-01.tar.gz'
 ```
 
 `safe_filename` changes a name as little as needed to be valid on Windows, macOS and
@@ -480,7 +511,10 @@ and the stem is shortened to fit `max_length` (default: 200) with the extension 
 Nordic letters included), keeps letters of other scripts, and joins the words with
 `separator` (default: `-`). `split_extension` keeps `.tar.gz`, `.tar.bz2` and `.tar.xz`
 together and does not treat a leading dot, a suffix over ten characters or a suffix with
-a space as an extension.
+a space as an extension. `UniqueNames(directory)` hands out names that are free in
+`directory` (which may not exist yet): `reserve(name)` returns `name`, or the first free
+`stem-NN.ext` form of it, and marks it taken. Names on disk and names reserved earlier
+both count, without regard to case, so a dry run plans the same names as a real run.
 
 ### Case conversion
 
@@ -668,7 +702,8 @@ keyword-only.
 | `group_by_category()` | Scanned files by category |
 | `find(filters=None, *, write_to=None)` | Matching files; all of them without filters |
 | `find_duplicates(by="content", *, remove=False, keep="first", dry_run=False)` | `list[DuplicateGroup]` |
-| `move(files, destination, *, overwrite=False, dry_run=False)` | New paths |
+| `move(files, destination, *, overwrite=False, unique_names=False, dry_run=False)` | New paths; `unique_names` numbers clashing names instead of skipping |
+| `copy(files, destination, *, overwrite=False, unique_names=False, dry_run=False)` | Paths of the copies; same options as `move` |
 | `remove(files, *, dry_run=False)` | Removed paths |
 | `clear_cache(*, dir_patterns=DEFAULT_CACHE_DIR_PATTERNS, file_patterns=DEFAULT_CACHE_FILE_PATTERNS, dry_run=False)` | Removed paths |
 | `remove_empty_dirs(*, dry_run=False)` | Removed directories |
@@ -696,6 +731,7 @@ keyword-only.
 | `TreeRenderer` | `root`, `options`, `max_depth`, `show_hidden`, `show_size`, `sort_by`, `sort_order`; `render()` |
 | `ProgressMeter` | `ProgressMeter(description, *, total=None, unit="files", enabled=True, stream=None)`; `advance(count=1)`, `track(items)`, `close(*, is_interrupted=False)`, `completed` |
 | `ProtectedPaths` | `contains_file(path)`, `contains_dir(directory)` |
+| `UniqueNames` | `UniqueNames(directory)`; `reserve(name)` returns `name` or its first free `stem-NN.ext` form and marks it taken, ignoring case; `directory` |
 | `ExtractionLimits` | `max_total_bytes=16 GiB`, `max_members=100000`, `max_ratio=200.0`, `ratio_floor_bytes=16 MiB`; `None` turns a limit off (frozen) |
 | `ArchiveMember` | `name`, `size` (`None` for `.gz`), `mtime`, `compressed_size`, `readable=True` (frozen) |
 | `ExtractionBudget` | `ExtractionBudget(limits, archive_name, *, compressed_size=None)`; `add_member()`, `add_bytes(count)`, `members`, `total_bytes`; counts one archive against its limits |
@@ -788,6 +824,9 @@ except CrawlerError as exc:
   raise `UnsafePathError`; links and special files in tar archives and encrypted zip
   members are skipped. Archives that pass their `ExtractionLimits` raise
   `ExtractionLimitError`, checked on the bytes actually read.
+- **No silent overwrites.** `move`, `copy` and the renames skip a file whose target
+  exists; `overwrite=True` (`--overwrite`) replaces it, and `unique_names=True`
+  (`--unique-names`) moves or copies it under a free numbered name instead.
 - **Dry runs.** Every method and command that changes files accepts a dry run.
 
 ## Layout
@@ -806,13 +845,18 @@ The implementation modules are private; the public API is re-exported from
 | `_cleaning.py`                              | Cache discovery and deletion                         |
 | `_compression.py`                           | zip, tar.gz and gz creation and extraction           |
 | `_archives.py`                              | Archive streaming and extraction limits              |
-| `_filenames.py`                             | Platform-safe file names and slugs                   |
+| `_filenames.py`                             | Safe file names, slugs and numbered unique names     |
 | `_naming.py`                                | snake_case, camelCase and PascalCase conversion      |
 | `_progress.py`, `_atomic.py`                | Progress meters and interrupt-safe file writes       |
 | `_tree.py`, `_summary.py`, `_formatting.py` | Tree rendering, statistics, size formatting          |
 | `_python_source.py`, `_bundle.py`           | Source stripping, bundling and splitting             |
 | `_exceptions.py`                            | `CrawlerError` and its subclasses                    |
 | `_cli.py`, `__main__.py`                    | Command line                                         |
+
+`examples/move_mailboxes.py` is a small script built on the API: it moves, or with
+`--copy` copies, every `.pst` and `.ost` file below a folder into one folder with
+`unique_names=True` (`python examples/move_mailboxes.py SOURCE DESTINATION [--copy]
+[--dry-run]`).
 
 ## Development
 

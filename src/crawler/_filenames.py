@@ -8,11 +8,14 @@ keeping letters of other scripts as they are.
 
 from __future__ import annotations
 
+import os
 import re
 import unicodedata
+from pathlib import Path
 
 __all__ = [
     "WINDOWS_RESERVED_NAMES",
+    "UniqueNames",
     "safe_filename",
     "slugify",
     "split_extension",
@@ -69,6 +72,8 @@ _TRANSLITERATIONS: dict[str, str] = {
 # Extensions made of two parts that must stay together.
 _DOUBLE_EXTENSIONS = (".tar.gz", ".tar.bz2", ".tar.xz")
 _MAX_EXTENSION_LENGTH = 10
+# `name-01.txt` up to `name-9999.txt`; past that something is badly wrong.
+_MAX_UNIQUE_NUMBER = 9999
 
 
 def split_extension(name: str) -> tuple[str, str]:
@@ -89,6 +94,47 @@ def split_extension(name: str) -> tuple[str, str]:
     if len(extension) > _MAX_EXTENSION_LENGTH or " " in extension:
         return name, ""
     return name[:dot], extension
+
+
+class UniqueNames:
+    """Hand out file names that are free in one directory, numbering clashes.
+
+    `reserve("mail.pst")` returns `mail.pst` when it is free, else the first free
+    one of `mail-01.pst`, `mail-02.pst` and so on. Names already in the directory
+    and names handed out earlier both count as taken, so a dry run plans the
+    same names as a real run. Names are compared without regard to case, as on
+    Windows and macOS, and the disk is checked again for every candidate.
+    """
+
+    def __init__(self, directory: str) -> None:
+        self.directory = directory
+        self._taken: set[str] = set()
+        try:
+            with os.scandir(directory) as entries:
+                for entry in entries:
+                    self._taken.add(entry.name.casefold())
+        except FileNotFoundError:
+            pass
+
+    def reserve(self, name: str) -> str:
+        """Return `name`, or its first free `stem-NN.ext` form, and mark it taken."""
+        stem, extension = split_extension(name)
+        candidate = name
+        number = 0
+        while self._is_taken(candidate):
+            number += 1
+            if number > _MAX_UNIQUE_NUMBER:
+                raise FileExistsError(
+                    f"No free name left for {name} in {self.directory}"
+                )
+            candidate = f"{stem}-{number:02d}{extension}"
+        self._taken.add(candidate.casefold())
+        return candidate
+
+    def _is_taken(self, name: str) -> bool:
+        if name.casefold() in self._taken:
+            return True
+        return os.path.lexists(Path(self.directory) / name)
 
 
 def safe_filename(name: str, *, max_length: int = 200, replacement: str = "_") -> str:

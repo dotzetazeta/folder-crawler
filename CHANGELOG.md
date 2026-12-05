@@ -4,6 +4,26 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [1.1.0] - 2026-12-05
+
+### Added
+
+- `Crawler.copy(files, destination, *, overwrite=False, unique_names=False,
+  dry_run=False)`, the `copy [FILE...] --to DIR` command and the `--copy-to DIR` chain
+  step. Copies keep modification times and are written under a temporary name first;
+  existing targets are skipped unless `overwrite` or `unique_names` is given.
+- `Crawler.move(..., unique_names=True)`, `copy(..., unique_names=True)` and the
+  `--unique-names` option (on `move`, `copy` and every command with chain steps, for
+  `--move-to` and `--copy-to`): a file whose name is taken in the destination is moved
+  or copied under the first free numbered name (`mail.pst`, `mail-01.pst`,
+  `mail-02.pst`, ...) instead of being skipped, so nothing is skipped or replaced.
+  Names are compared without regard to case. It cannot be combined with `overwrite`.
+- `UniqueNames(directory)`, the public helper behind it: `reserve(name)` returns a name
+  that is free in `directory`, counting names reserved earlier, so dry runs plan the
+  same names as real runs.
+- `examples/move_mailboxes.py`: moves, or with `--copy` copies, every `.pst` and `.ost`
+  file below a folder into one folder with unique names.
+
 ## [1.0.0] - 2026-11-22
 
 ### Added

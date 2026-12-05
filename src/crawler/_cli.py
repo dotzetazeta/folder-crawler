@@ -60,8 +60,8 @@ standard input when none are given, and prints the paths it produced.
   crawler find --regex "invoice_.*\\.docx$" | crawler compress invoices.zip \\
       | crawler move --to F:/archive
 
-Or chain steps inside one command with --remove, --move-to, --compress,
---rename and --rename-case. They run in the order given:
+Or chain steps inside one command with --remove, --move-to, --copy-to,
+--compress, --rename and --rename-case. They run in the order given:
   crawler find --ext log --root D:/ --remove
   crawler find --regex "invoice_.*\\.docx$" --compress invoices.zip \\
       --move-to F:/archive
@@ -175,6 +175,7 @@ class _Commands:
 def _positional_usage(name: str) -> str:
     positionals = {
         "move": " [FILE ...] --to DIR",
+        "copy": " [FILE ...] --to DIR",
         "remove": " [PATH ...]",
         "rename": " PATTERN REPLACEMENT [FILE ...]",
         "rename-case": " [FILE ...] --to {snake,camel,pascal}",
@@ -292,6 +293,7 @@ def _should_show_progress(args: argparse.Namespace) -> bool:
 def _step_settings(args: argparse.Namespace) -> StepSettings:
     return StepSettings(
         overwrite=getattr(args, "overwrite", False),
+        unique_names=getattr(args, "unique_names", False),
         dry_run=getattr(args, "dry_run", False),
         regex=getattr(args, "rename_regex", False),
         root=args.root,
@@ -401,6 +403,12 @@ def _run_move(args: argparse.Namespace) -> None:
     _print_lines(_run_chain(args, paths, first_step))
 
 
+def _run_copy(args: argparse.Namespace) -> None:
+    paths = _required_input(args.files)
+    first_step = Step("copy", (args.destination,))
+    _print_lines(_run_chain(args, paths, first_step))
+
+
 def _run_remove(args: argparse.Namespace) -> None:
     paths = _required_input(args.files)
     _print_lines(_run_chain(args, paths, Step("remove")))
@@ -497,7 +505,20 @@ def _add_overwrite(command: argparse.ArgumentParser) -> None:
     )
 
 
+def _add_unique_names(command: argparse.ArgumentParser) -> None:
+    command.add_argument(
+        "--unique-names",
+        action="store_true",
+        help=(
+            "when moving or copying, give a file whose name is taken the first "
+            "free numbered name (mail.pst -> mail-01.pst) instead of skipping it; "
+            "not with --overwrite"
+        ),
+    )
+
+
 def _add_chain_options(command: argparse.ArgumentParser) -> None:
+    _add_unique_names(command)
     group = command.add_argument_group("chain steps", _wrap(_CHAIN_HELP))
     group.add_argument(
         "--move-to",
@@ -506,6 +527,14 @@ def _add_chain_options(command: argparse.ArgumentParser) -> None:
         const="move",
         metavar="DIR",
         help="move the paths into DIR",
+    )
+    group.add_argument(
+        "--copy-to",
+        dest="steps",
+        action=AppendStep,
+        const="copy",
+        metavar="DIR",
+        help="copy the paths into DIR; the next step gets the copies",
     )
     group.add_argument(
         "--rename",
@@ -587,6 +616,8 @@ def _add_find_command(commands: _Commands) -> None:
             "crawler find --ext log --root D:/ --remove --dry-run",
             'crawler find --regex "invoice_.*\\.docx$" --compress invoices.zip \\',
             "    --move-to F:/archive",
+            "crawler find --ext pst ost --move-to E:/Mail --unique-names",
+            "crawler find --ext pst ost --copy-to E:/Mail --unique-names",
             "crawler find --ext tmp | crawler remove",
         ),
     )
@@ -692,6 +723,7 @@ def _add_cleanup_commands(commands: _Commands) -> None:
 
 def _add_file_commands(commands: _Commands) -> None:
     _add_move_command(commands)
+    _add_copy_command(commands)
     _add_remove_command(commands)
     _add_rename_command(commands)
     _add_rename_case_command(commands)
@@ -702,16 +734,53 @@ def _add_move_command(commands: _Commands) -> None:
         summary="Move files into a directory",
         details=(
             "The directory is created when missing. Without FILE, the paths are "
-            "read from standard input. Prints the new paths."
+            "read from standard input. Prints the new paths. A file whose name is "
+            "taken is skipped, replaced with --overwrite, or moved under a "
+            "numbered name with --unique-names."
         ),
         examples=(
             "crawler move a.txt b.txt --to ~/Sorted",
             "crawler move IMG_001.jpg --to ~/Pictures --overwrite --dry-run",
+            "crawler move a/mail.pst b/mail.pst --to E:/Mail --unique-names",
+            "crawler find --ext pst ost --root E:/ --move-to E:/Mail --unique-names",
             "crawler find --category video | crawler move --to ~/Videos",
         ),
     )
     command = commands.add("move", _run_move, command_help)
     command.add_argument("files", nargs="*", metavar="FILE", help="files to move")
+    command.add_argument(
+        "--to",
+        required=True,
+        dest="destination",
+        metavar="DIR",
+        help="target directory",
+    )
+    _add_overwrite(command)
+    _add_dry_run(command)
+    _add_chain_options(command)
+
+
+def _add_copy_command(commands: _Commands) -> None:
+    command_help = _CommandHelp(
+        summary="Copy files into a directory",
+        details=(
+            "The directory is created when missing, and copies keep their "
+            "modification times. Each copy is written under a temporary name and "
+            "renamed once complete. Without FILE, the paths are read from standard "
+            "input. Prints the paths of the copies. A file whose name is taken is "
+            "skipped, replaced with --overwrite, or copied under a numbered name "
+            "with --unique-names."
+        ),
+        examples=(
+            "crawler copy a.txt b.txt --to ~/Backup",
+            "crawler copy report.docx --to ~/Shared --overwrite --dry-run",
+            "crawler copy a/mail.pst b/mail.pst --to E:/Mail --unique-names",
+            "crawler find --ext pst ost --root E:/ --copy-to E:/Mail --unique-names",
+            "crawler find --category images | crawler copy --to F:/photos",
+        ),
+    )
+    command = commands.add("copy", _run_copy, command_help)
+    command.add_argument("files", nargs="*", metavar="FILE", help="files to copy")
     command.add_argument(
         "--to",
         required=True,

@@ -65,6 +65,7 @@ from crawler._exceptions import ExtractionLimitError
 from crawler._exceptions import UnsafePathError
 from crawler._exceptions import UnsupportedArchiveError
 from crawler._filenames import WINDOWS_RESERVED_NAMES
+from crawler._filenames import UniqueNames
 from crawler._filenames import safe_filename
 from crawler._filenames import slugify
 from crawler._filenames import split_extension
@@ -130,6 +131,7 @@ __all__ = [
     "Summary",
     "Tally",
     "TreeRenderer",
+    "UniqueNames",
     "UnsafePathError",
     "UnsupportedArchiveError",
     "__version__",

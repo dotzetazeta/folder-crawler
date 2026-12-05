@@ -227,6 +227,112 @@ def test_find_chain_compresses_then_moves_the_archive(
         assert sorted(zip_file.namelist()) == ["a.txt", "docs/copy.txt"]
 
 
+def test_find_chain_moves_with_unique_names(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = tmp_path / "backups"
+    destination = tmp_path / "mail"
+    for relative in ("2019/outlook.pst", "2020/Outlook.PST", "laptop/cache.ost"):
+        path = root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(relative, encoding="utf-8")
+
+    main(
+        [
+            "find",
+            "--root",
+            str(root),
+            "--ext",
+            "pst",
+            "ost",
+            "--move-to",
+            str(destination),
+            "--unique-names",
+        ]
+    )
+
+    names = sorted(Path(line).name for line in capsys.readouterr().out.splitlines())
+    # find sorts by name, so Outlook.PST comes first and keeps its name.
+    assert names == ["Outlook.PST", "cache.ost", "outlook-01.pst"]
+
+
+def test_move_command_with_unique_names(
+    sample_tree: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    destination = tmp_path / "sorted"
+    destination.mkdir()
+    (destination / "a.txt").write_text("old", encoding="utf-8")
+
+    exit_status = main(
+        ["move", str(sample_tree / "a.txt"), "--to", str(destination), "--unique-names"]
+    )
+
+    assert exit_status == 0
+    assert capsys.readouterr().out.splitlines() == [
+        (destination / "a-01.txt").as_posix()
+    ]
+    assert (destination / "a.txt").read_text(encoding="utf-8") == "old"
+
+
+def test_move_command_rejects_overwrite_with_unique_names(
+    sample_tree: Path, tmp_path: Path
+) -> None:
+    arguments = ["move", str(sample_tree / "a.txt"), "--to", str(tmp_path)]
+
+    exit_status = main([*arguments, "--overwrite", "--unique-names"])
+
+    assert exit_status == 1
+    assert (sample_tree / "a.txt").exists()
+
+
+def test_copy_command_with_unique_names(
+    sample_tree: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    destination = tmp_path / "backup"
+    destination.mkdir()
+    (destination / "a.txt").write_text("old", encoding="utf-8")
+
+    exit_status = main(
+        ["copy", str(sample_tree / "a.txt"), "--to", str(destination), "--unique-names"]
+    )
+
+    assert exit_status == 0
+    assert capsys.readouterr().out.splitlines() == [
+        (destination / "a-01.txt").as_posix()
+    ]
+    assert (destination / "a.txt").read_text(encoding="utf-8") == "old"
+    assert (sample_tree / "a.txt").exists()
+
+
+def test_find_chain_copies_then_renames_the_copies(
+    sample_tree: Path, tmp_path: Path
+) -> None:
+    destination = tmp_path / "backup"
+
+    main(
+        [
+            "find",
+            "--root",
+            str(sample_tree),
+            "--ignore-dir",
+            ".venv",
+            "--ext",
+            "txt",
+            "--copy-to",
+            str(destination),
+            "--rename",
+            "copy",
+            "second",
+        ]
+    )
+
+    assert sorted(path.name for path in destination.iterdir()) == [
+        "a.txt",
+        "second.txt",
+    ]
+    assert (sample_tree / "docs" / "copy.txt").exists()
+
+
 def test_find_chain_removes_matches(sample_tree: Path) -> None:
     main(["find", "--root", str(sample_tree), "--ext", "pyc", "--remove"])
 
