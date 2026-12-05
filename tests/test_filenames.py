@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
+from crawler import UniqueNames
 from crawler import safe_filename
 from crawler import slugify
 from crawler import split_extension
@@ -59,3 +62,23 @@ def test_slugify(text: str, expected: str) -> None:
 
 def test_slugify_takes_a_separator() -> None:
     assert slugify("Q1 Report", separator="_") == "q1_report"
+
+
+def test_unique_names_numbers_clashes_ignoring_case(tmp_path: Path) -> None:
+    (tmp_path / "mail.pst").write_text("old", encoding="utf-8")
+    (tmp_path / "mail-01.pst").write_text("old", encoding="utf-8")
+    names = UniqueNames(tmp_path.as_posix())
+
+    assert names.reserve("box.ost") == "box.ost"
+    assert names.reserve("Mail.pst") == "Mail-02.pst"
+    assert names.reserve("mail.PST") == "mail-03.PST"
+    assert names.reserve("box.ost") == "box-01.ost"
+    assert names.reserve("backup.tar.gz") == "backup.tar.gz"
+    assert names.reserve("backup.tar.gz") == "backup-01.tar.gz"
+
+
+def test_unique_names_accepts_a_missing_directory(tmp_path: Path) -> None:
+    names = UniqueNames((tmp_path / "missing").as_posix())
+
+    assert names.reserve("a.txt") == "a.txt"
+    assert names.reserve("a.txt") == "a-01.txt"

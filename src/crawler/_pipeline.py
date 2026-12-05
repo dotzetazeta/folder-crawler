@@ -48,9 +48,12 @@ class StepSettings:
     """Options that apply to every step of a chain.
 
     `root` is the `--root` the user gave, or `None` when it was left out.
+    `unique_names` makes `move` and `copy` number clashing names instead of
+    skipping them.
     """
 
     overwrite: bool = False
+    unique_names: bool = False
     dry_run: bool = False
     regex: bool = False
     root: str | None = None
@@ -130,6 +133,15 @@ def _run_step(
             paths,
             step.values[0],
             overwrite=settings.overwrite,
+            unique_names=settings.unique_names,
+            dry_run=settings.dry_run,
+        )
+    if step.name == "copy":
+        return crawler.copy(
+            paths,
+            step.values[0],
+            overwrite=settings.overwrite,
+            unique_names=settings.unique_names,
             dry_run=settings.dry_run,
         )
     if step.name == "rename":

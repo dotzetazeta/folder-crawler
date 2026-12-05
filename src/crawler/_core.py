@@ -15,6 +15,7 @@ from pathlib import Path
 from pathlib import PurePosixPath
 from typing import Literal
 
+from crawler._atomic import atomic_path
 from crawler._atomic import write_text_atomic
 from crawler._bundle import join_files
 from crawler._bundle import split_bundle
@@ -30,6 +31,7 @@ from crawler._duplicates import DuplicateGroup
 from crawler._duplicates import KeepWhich
 from crawler._duplicates import find_duplicate_groups
 from crawler._duplicates import redundant_files
+from crawler._filenames import UniqueNames
 from crawler._filtering import FileFilter
 from crawler._naming import NameCase
 from crawler._naming import convert_case
@@ -64,9 +66,13 @@ DEFAULT_BUNDLE_EXTRA_FILES: tuple[str, ...] = (
 )
 
 PathInput = str | os.PathLike[str]
-_Action = Literal["move", "rename"]
+_Action = Literal["move", "copy", "rename"]
 
-_ACTION_TITLES: dict[str, str] = {"move": "Moving", "rename": "Renaming"}
+_ACTION_TITLES: dict[str, str] = {
+    "move": "Moving",
+    "copy": "Copying",
+    "rename": "Renaming",
+}
 
 
 class Crawler:
@@ -204,26 +210,53 @@ class Crawler:
         destination: PathInput,
         *,
         overwrite: bool = False,
+        unique_names: bool = False,
         dry_run: bool = False,
     ) -> list[str]:
         """Move files into `destination`, which is created when missing.
 
-        A file is skipped when the target exists, unless `overwrite` is true.
-        Return the new paths.
+        A file is skipped when the target exists, unless `overwrite` is true,
+        which replaces the target, or `unique_names` is true, which gives the
+        moved file the first free numbered name (`mail.pst` becomes
+        `mail-01.pst`, then `mail-02.pst`). With `unique_names` nothing is ever
+        skipped or replaced. Return the new paths.
         """
-        destination_dir = Path(destination).expanduser().resolve()
-        if not dry_run:
-            destination_dir.mkdir(parents=True, exist_ok=True)
-
-        moves: list[tuple[str, str]] = []
-        for source in _normalized(files):
-            target = destination_dir / posixpath.basename(source)
-            moves.append((source, target.as_posix()))
-
-        done = self._relocate(
-            moves, overwrite=overwrite, dry_run=dry_run, action="move"
+        return self._transfer(
+            files,
+            destination,
+            overwrite=overwrite,
+            unique_names=unique_names,
+            dry_run=dry_run,
+            action="move",
         )
-        return [target for _, target in done]
+
+    def copy(
+        self,
+        files: Iterable[PathInput],
+        destination: PathInput,
+        *,
+        overwrite: bool = False,
+        unique_names: bool = False,
+        dry_run: bool = False,
+    ) -> list[str]:
+        """Copy files into `destination`, which is created when missing.
+
+        The copies keep their modification times. Each file is copied to a
+        temporary name first and renamed once complete, so an interrupted copy
+        never leaves a partial file. Directories are copied with their contents.
+        A file is skipped when the target exists, unless `overwrite` is true,
+        which replaces the target, or `unique_names` is true, which gives the
+        copy the first free numbered name (`mail.pst` becomes `mail-01.pst`).
+        Return the paths of the copies.
+        """
+        return self._transfer(
+            files,
+            destination,
+            overwrite=overwrite,
+            unique_names=unique_names,
+            dry_run=dry_run,
+            action="copy",
+        )
 
     def remove(self, files: Iterable[PathInput], *, dry_run: bool = False) -> list[str]:
         """Permanently delete files or directory trees.
@@ -536,6 +569,44 @@ class Crawler:
             renames, overwrite=False, dry_run=dry_run, action="rename"
         )
 
+    def _transfer(
+        self,
+        files: Iterable[PathInput],
+        destination: PathInput,
+        *,
+        overwrite: bool,
+        unique_names: bool,
+        dry_run: bool,
+        action: _Action,
+    ) -> list[str]:
+        """Move or copy files into `destination`; return the new paths."""
+        if overwrite and unique_names:
+            raise ValueError("overwrite and unique_names cannot be used together")
+        destination_dir = Path(destination).expanduser().resolve()
+        if not dry_run:
+            destination_dir.mkdir(parents=True, exist_ok=True)
+
+        names: UniqueNames | None = None
+        if unique_names:
+            names = UniqueNames(destination_dir.as_posix())
+        pairs: list[tuple[str, str]] = []
+        for source in _normalized(files):
+            directory, name = posixpath.split(source)
+            # A file moved into its own directory stays as it is; a copy there
+            # needs a new name like any other.
+            keeps_place = action == "move" and _same_directory(
+                directory, destination_dir
+            )
+            if names is not None and not keeps_place:
+                name = names.reserve(name)
+            target = destination_dir / name
+            pairs.append((source, target.as_posix()))
+
+        done = self._relocate(
+            pairs, overwrite=overwrite, dry_run=dry_run, action=action, names=names
+        )
+        return [target for _, target in done]
+
     def _relocate(
         self,
         pairs: list[tuple[str, str]],
@@ -543,28 +614,37 @@ class Crawler:
         overwrite: bool,
         dry_run: bool,
         action: _Action,
+        names: UniqueNames | None = None,
     ) -> list[tuple[str, str]]:
-        """Move each `(source, target)` pair and keep `file_paths` in step.
+        """Move or copy each `(source, target)` pair and keep `file_paths` in step.
 
-        `file_paths` is updated for the pairs that were done even when the loop
-        is interrupted.
+        With `names`, a target that appeared since it was planned gets the next
+        free name instead of being skipped. `file_paths` is updated for the pairs
+        that were done even when the loop is interrupted.
         """
         done: list[tuple[str, str]] = []
         title = _ACTION_TITLES[action]
         try:
             with self._meter(title, total=len(pairs)) as meter:
-                for source, target in meter.track(pairs):
-                    if _is_blocked(source, target, overwrite=overwrite):
+                for source, planned in meter.track(pairs):
+                    target = planned
+                    if names is not None and _is_blocked(
+                        source, target, overwrite=False, action=action
+                    ):
+                        name = names.reserve(posixpath.basename(source))
+                        target = posixpath.join(posixpath.dirname(planned), name)
+                    if _is_blocked(source, target, overwrite=overwrite, action=action):
                         logger.warning("Skipping (exists): %s", target)
                         continue
                     verb = f"Would {action}" if dry_run else title
                     logger.info("%s %s -> %s", verb, source, target)
-                    if not dry_run and not _move(source, target):
+                    if not dry_run and not _carry_out(action, source, target):
                         continue
                     done.append((source, target))
         finally:
             if not dry_run:
-                self._forget(source for source, _ in done)
+                if action != "copy":
+                    self._forget(source for source, _ in done)
                 self._remember(target for _, target in done)
         return done
 
@@ -594,19 +674,48 @@ def _normalized(files: Iterable[PathInput]) -> list[str]:
     return [normalize_path(path) for path in files]
 
 
+def _same_directory(directory: str, other: Path) -> bool:
+    """Return whether the posix-style `directory` is the directory `other`."""
+    try:
+        return Path(directory).samefile(other)
+    except OSError:
+        return False
+
+
 def _depth(path: str) -> int:
     return path.count("/")
 
 
-def _is_blocked(source: str, target: str, *, overwrite: bool) -> bool:
+def _is_blocked(source: str, target: str, *, overwrite: bool, action: _Action) -> bool:
     """Return whether an existing `target` prevents moving `source` there."""
     if overwrite or not os.path.lexists(target):
         return False
+    if action == "copy":
+        return True
     # On case-insensitive file systems a case-only rename points at itself.
     try:
         return not Path(source).samefile(target)
     except OSError:
         return True
+
+
+def _carry_out(action: _Action, source: str, target: str) -> bool:
+    if action == "copy":
+        return _copy(source, target)
+    return _move(source, target)
+
+
+def _copy(source: str, target: str) -> bool:
+    try:
+        if Path(source).is_dir() and not Path(source).is_symlink():
+            shutil.copytree(source, target, symlinks=True)
+        else:
+            with atomic_path(Path(target)) as temporary:
+                shutil.copy2(source, temporary)
+    except OSError as exc:
+        logger.warning("Could not copy %s (%s)", source, exc)
+        return False
+    return True
 
 
 def _move(source: str, target: str) -> bool:

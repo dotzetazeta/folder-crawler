@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import zipfile
 from pathlib import Path
 
@@ -256,3 +257,140 @@ def test_compress_keeps_layout_relative_to_root(
 
     with zipfile.ZipFile(archive) as zip_file:
         assert zip_file.namelist() == ["docs/readme.md"]
+
+
+def test_move_with_unique_names_never_skips_or_overwrites(tmp_path: Path) -> None:
+    source = tmp_path / "source"
+    destination = tmp_path / "sorted"
+    for relative in ("a/mail.pst", "b/Mail.pst", "c/mail.pst"):
+        path = source / relative
+        path.parent.mkdir(parents=True)
+        path.write_text(relative, encoding="utf-8")
+    destination.mkdir()
+    (destination / "mail.pst").write_text("old", encoding="utf-8")
+    files = [source / "a/mail.pst", source / "b/Mail.pst", source / "c/mail.pst"]
+
+    moved = Crawler(source).move(files, destination, unique_names=True)
+
+    names = [Path(path).name for path in moved]
+    assert names == ["mail-01.pst", "Mail-02.pst", "mail-03.pst"]
+    assert (destination / "mail.pst").read_text(encoding="utf-8") == "old"
+    assert (destination / "Mail-02.pst").read_text(encoding="utf-8") == "b/Mail.pst"
+    assert not (source / "a/mail.pst").exists()
+
+
+def test_move_with_unique_names_dry_run_plans_the_same_names(tmp_path: Path) -> None:
+    source = tmp_path / "source"
+    (source / "a").mkdir(parents=True)
+    (source / "b").mkdir()
+    (source / "a/x.txt").write_text("a", encoding="utf-8")
+    (source / "b/x.txt").write_text("b", encoding="utf-8")
+    files = [source / "a/x.txt", source / "b/x.txt"]
+    crawler = Crawler(source)
+
+    planned = crawler.move(files, tmp_path / "out", unique_names=True, dry_run=True)
+    moved = crawler.move(files, tmp_path / "out", unique_names=True)
+
+    assert planned == moved
+    assert [Path(path).name for path in moved] == ["x.txt", "x-01.txt"]
+
+
+def test_move_with_unique_names_keeps_files_already_in_destination(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "a.txt").write_text("a", encoding="utf-8")
+
+    moved = Crawler(tmp_path).move([tmp_path / "a.txt"], tmp_path, unique_names=True)
+
+    assert moved == [(tmp_path / "a.txt").as_posix()]
+    assert (tmp_path / "a.txt").exists()
+    assert not (tmp_path / "a-01.txt").exists()
+
+
+def test_move_refuses_overwrite_with_unique_names(sample_tree: Path) -> None:
+    with pytest.raises(ValueError, match="unique_names"):
+        Crawler(sample_tree).move(
+            [sample_tree / "a.txt"], sample_tree, overwrite=True, unique_names=True
+        )
+
+
+def test_move_with_unique_names_renumbers_a_target_that_appears_late(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = tmp_path / "a.txt"
+    source.write_text("mine", encoding="utf-8")
+    destination = tmp_path / "out"
+    crawler = Crawler(tmp_path)
+    relocate = crawler._relocate
+
+    def relocate_after_a_clash(
+        *args: object, **kwargs: object
+    ) -> list[tuple[str, str]]:
+        # Another program creates the planned target before the move starts.
+        (destination / "a.txt").write_text("theirs", encoding="utf-8")
+        return relocate(*args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(crawler, "_relocate", relocate_after_a_clash)
+
+    moved = crawler.move([source], destination, unique_names=True)
+
+    assert moved == [(destination / "a-01.txt").as_posix()]
+    assert (destination / "a.txt").read_text(encoding="utf-8") == "theirs"
+
+
+def test_copy_keeps_the_source_and_skips_existing_targets(
+    sample_tree: Path, tmp_path: Path
+) -> None:
+    destination = tmp_path / "backup"
+    destination.mkdir()
+    (destination / "b.py").write_text("other", encoding="utf-8")
+    crawler = Crawler(sample_tree)
+    crawler.scan()
+
+    copied = crawler.copy([sample_tree / "a.txt", sample_tree / "b.py"], destination)
+
+    assert copied == [(destination / "a.txt").as_posix()]
+    assert (destination / "a.txt").read_text(encoding="utf-8") == "alpha"
+    assert (destination / "b.py").read_text(encoding="utf-8") == "other"
+    assert (sample_tree / "a.txt").as_posix() in crawler.file_paths
+    assert list(destination.glob(".*.part")) == []
+
+
+def test_copy_with_unique_names_never_skips_or_overwrites(sample_tree: Path) -> None:
+    crawler = Crawler(sample_tree)
+    files = [sample_tree / "a.txt", sample_tree / "docs" / "copy.txt"]
+
+    first = crawler.copy(files, sample_tree / "docs", unique_names=True)
+    second = crawler.copy([sample_tree / "a.txt"], sample_tree, unique_names=True)
+
+    assert [Path(path).name for path in first] == ["a.txt", "copy-01.txt"]
+    assert [Path(path).name for path in second] == ["a-01.txt"]
+    assert (sample_tree / "docs" / "copy.txt").read_text(encoding="utf-8") == "alpha"
+    assert (sample_tree / "a.txt").exists()
+
+
+def test_copy_keeps_the_modification_time(sample_tree: Path, tmp_path: Path) -> None:
+    source = sample_tree / "a.txt"
+    os.utime(source, (1_600_000_000, 1_600_000_000))
+
+    copied = Crawler(sample_tree).copy([source], tmp_path / "backup")
+
+    assert Path(copied[0]).stat().st_mtime == 1_600_000_000
+
+
+def test_copy_dry_run_changes_nothing(sample_tree: Path, tmp_path: Path) -> None:
+    destination = tmp_path / "backup"
+
+    copied = Crawler(sample_tree).copy(
+        [sample_tree / "a.txt"], destination, unique_names=True, dry_run=True
+    )
+
+    assert copied == [(destination / "a.txt").as_posix()]
+    assert not destination.exists()
+
+
+def test_copy_refuses_overwrite_with_unique_names(sample_tree: Path) -> None:
+    with pytest.raises(ValueError, match="unique_names"):
+        Crawler(sample_tree).copy(
+            [sample_tree / "a.txt"], sample_tree, overwrite=True, unique_names=True
+        )
