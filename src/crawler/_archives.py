@@ -20,6 +20,9 @@ from pathlib import Path
 from typing import IO
 from typing import Protocol
 
+from crawler._deflate64 import ZIP_DEFLATE64
+from crawler._deflate64 import Deflate64Reader
+from crawler._deflate64 import has_deflate64
 from crawler._exceptions import ExtractionLimitError
 from crawler._exceptions import UnsupportedArchiveError
 
@@ -272,7 +275,7 @@ def _iter_zip(
             if reason is not None:
                 yield member, None
                 continue
-            with zip_file.open(info) as raw_reader:
+            with open_zip_member(zip_file, info) as raw_reader:
                 yield member, LimitedReader(
                     raw_reader,
                     budget,
@@ -344,20 +347,34 @@ def _zip_unreadable_reason(info: zipfile.ZipInfo) -> str | None:
     """Return why a zip member cannot be read, or `None` if it can.
 
     Encrypted members cannot be read without a password, and members packed
-    with a method Python's zipfile does not support (Deflate64, which Windows
-    uses for large zip files, PPMd, ...) or whose module is missing cannot be
-    unpacked at all.
+    with a method Python's zipfile does not support (PPMd, Implode, ...) or
+    whose module is missing cannot be unpacked at all. Deflate64, which
+    Windows uses for large zip files, needs the optional `inflate64` package.
     """
     if info.flag_bits & _ZIP_ENCRYPTED_FLAG:
         return "encrypted"
     method = info.compress_type
     if method in _ZIP_METHODS_WITHOUT_MODULE:
         return None
+    if method == ZIP_DEFLATE64 and has_deflate64():
+        return None
     module = _ZIP_METHOD_MODULES.get(method)
     if module is not None and _has_module(module):
         return None
     name = _ZIP_METHOD_NAMES.get(method, f"method {method}")
     return f"compression {name} is not supported; unpack it with 7-Zip"
+
+
+def open_zip_member(
+    zip_file: zipfile.ZipFile, info: zipfile.ZipInfo
+) -> IO[bytes] | Deflate64Reader:
+    """Open a member of a zip file, also one packed with Deflate64."""
+    if info.compress_type != ZIP_DEFLATE64:
+        return zip_file.open(info)
+    stream = zip_file.fp
+    if stream is None:
+        raise zipfile.BadZipFile("the zip file is closed")
+    return Deflate64Reader(stream, info)
 
 
 def _has_module(name: str) -> bool:

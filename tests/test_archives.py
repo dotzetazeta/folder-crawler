@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import gzip
 import io
+import struct
 import tarfile
 import zipfile
+import zlib
 from pathlib import Path
 
 import pytest
@@ -153,7 +155,7 @@ def _with_method(path: Path, name: str, method: int) -> Path:
 
 def test_iter_archive_members_skips_unsupported_compression(tmp_path: Path) -> None:
     archive = _zip(tmp_path / "big.zip", {"a.txt": b"first", "b.txt": b"second"})
-    _with_method(archive, "a.txt", 9)
+    _with_method(archive, "a.txt", 98)
 
     found = {}
     for member, reader in iter_archive_members(archive):
@@ -162,15 +164,56 @@ def test_iter_archive_members_skips_unsupported_compression(tmp_path: Path) -> N
             assert reader.read() == b"second"
 
     assert found["a.txt"][0] is False
-    assert "Deflate64" in (found["a.txt"][1] or "")
+    assert "PPMd" in (found["a.txt"][1] or "")
     assert found["b.txt"] == (True, None, True)
 
 
 def test_extract_skips_unsupported_compression(tmp_path: Path) -> None:
     archive = _zip(tmp_path / "big.zip", {"a.txt": b"first", "b.txt": b"second"})
-    _with_method(archive, "a.txt", 9)
+    _with_method(archive, "a.txt", 98)
 
     extract(archive, tmp_path / "out")
 
     assert not (tmp_path / "out" / "a.txt").exists()
     assert (tmp_path / "out" / "b.txt").read_bytes() == b"second"
+
+
+def _deflate64_zip(path: Path, name: str, content: bytes) -> Path:
+    """Write a zip file with one member packed with Deflate64, as Windows does."""
+    inflate64 = pytest.importorskip("inflate64")
+    deflater = inflate64.Deflater()
+    packed = deflater.deflate(content) + deflater.flush()
+    encoded = name.encode("ascii")
+    crc = zlib.crc32(content)
+    sizes = struct.pack("<3L", crc, len(packed), len(content))
+    local = b"PK\x03\x04" + struct.pack("<5H", 21, 0, 9, 0, 0x21) + sizes
+    local += struct.pack("<2H", len(encoded), 0) + encoded
+    central = b"PK\x01\x02" + struct.pack("<6H", 21, 21, 0, 9, 0, 0x21) + sizes
+    central += struct.pack("<5HLL", len(encoded), 0, 0, 0, 0, 0, 0) + encoded
+    directory_offset = len(local) + len(packed)
+    end = b"PK\x05\x06" + struct.pack(
+        "<4HLLH", 0, 0, 1, 1, len(central), directory_offset, 0
+    )
+    path.write_bytes(local + packed + central + end)
+    return path
+
+
+def test_iter_archive_members_reads_deflate64(tmp_path: Path) -> None:
+    content = b"Deflate64 member " * 10_000
+    archive = _deflate64_zip(tmp_path / "windows.zip", "big.txt", content)
+
+    found = []
+    for member, reader in iter_archive_members(archive):
+        assert reader is not None
+        found.append((member.name, member.reason, reader.read()))
+
+    assert found == [("big.txt", None, content)]
+
+
+def test_extract_unpacks_deflate64(tmp_path: Path) -> None:
+    content = "Gönderilmiş Öğeler\n".encode() * 5_000
+    archive = _deflate64_zip(tmp_path / "windows.zip", "mail.txt", content)
+
+    extract(archive, tmp_path / "out")
+
+    assert (tmp_path / "out" / "mail.txt").read_bytes() == content

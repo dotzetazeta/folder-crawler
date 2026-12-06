@@ -23,6 +23,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# Deflate64 zip members, which Windows Explorer writes for large zip files.
+deflate64 = ["inflate64>=1.0.4"]
 dev = [
     "build",
     "pytest",

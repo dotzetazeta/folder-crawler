@@ -26,6 +26,7 @@ from crawler._archives import ExtractionBudget
 from crawler._archives import ExtractionLimits
 from crawler._archives import LimitedReader
 from crawler._archives import _zip_unreadable_reason
+from crawler._archives import open_zip_member
 from crawler._atomic import atomic_path
 from crawler._exceptions import UnsafePathError
 from crawler._exceptions import UnsupportedArchiveError
@@ -263,9 +264,10 @@ def extract_zip(
 
     Existing files are kept unless `overwrite` is true. Raise `UnsafePathError`
     when a member would land outside `destination`, and `ExtractionLimitError`
-    past `limits`. Encrypted members and members packed with a compression
-    method Python cannot unpack, such as Deflate64, are skipped with a logged
-    warning. Return the extracted files.
+    past `limits`. Deflate64 members are unpacked when the optional `inflate64`
+    package is installed. Encrypted members and members packed with a method
+    that cannot be unpacked are skipped with a logged warning. Return the
+    extracted files.
     """
     target_dir = _prepare_destination(destination)
     budget = _budget_for(archive, limits, with_size=False)
@@ -287,7 +289,7 @@ def extract_zip(
                 logger.warning("Skipping member %s: %s", info.filename, reason)
                 continue
             modified = time.mktime((*info.date_time, 0, 0, -1))
-            with zip_file.open(info) as raw_reader:
+            with open_zip_member(zip_file, info) as raw_reader:
                 reader = LimitedReader(
                     raw_reader,
                     budget,

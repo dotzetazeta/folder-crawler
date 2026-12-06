@@ -4,6 +4,15 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [1.2.0] - 2026-12-06
+
+### Added
+
+- Zip members packed with Deflate64 (compression method 9), which Windows Explorer
+  writes for large zip files, are read by `iter_archive_members` and unpacked by
+  `extract` when the optional `inflate64` package is installed
+  (`pip install crawler[deflate64]`). The CRC of each such member is checked.
+
 ## [1.1.1] - 2026-12-06
 
 ### Fixed

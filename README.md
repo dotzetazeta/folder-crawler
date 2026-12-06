@@ -45,6 +45,13 @@ pip install -e ".[dev]"
 This installs the `crawler` command and the importable `crawler` package.
 `python -m crawler` works as well.
 
+Windows Explorer packs large zip files with Deflate64, which Python cannot unpack on
+its own. Install the `deflate64` extra to read and extract such members:
+
+```bash
+pip install ".[deflate64]"
+```
+
 The `crawler-flatten` and `crawler-office` tools of version 1.1.0 moved to their own
 package, `doctree`, which builds on `crawler`.
 
@@ -473,9 +480,9 @@ header claims. `None` turns one limit off. `iter_archive_members` yields
 `(ArchiveMember, reader)` pairs for zip, tar.gz and gz archives, leaves out
 directories, and yields `None` instead of a reader for members it cannot read
 (`ArchiveMember.readable` is then false and `ArchiveMember.reason` says why): encrypted
-zip members, zip members packed with a method Python cannot unpack (Deflate64, which
-Windows uses for large zip files, or PPMd; unpack those with 7-Zip), and links and
-special files in tar archives. A reader is valid only until the next member
+zip members, zip members packed with a method that cannot be unpacked (PPMd or
+Implode; unpack those with 7-Zip, and Deflate64 without the `deflate64` extra, see
+[Installation](#installation)), and links and special files in tar archives. A reader is valid only until the next member
 is requested. A `.gz` file is one member named after it without `.gz`, and its `size` is
 `None`. A zip archive passed as a file object must be seekable; `name` tells the format
 of an archive passed as a file object.
@@ -826,8 +833,8 @@ except CrawlerError as exc:
   once complete.
 - **Extraction.** Archive and bundle members that would land outside the destination
   raise `UnsafePathError`; links and special files in tar archives, and encrypted zip
-  members and zip members with an unsupported compression method (such as Deflate64),
-  are skipped with a warning. Archives that pass their `ExtractionLimits` raise
+  members and zip members with an unsupported compression method (such as PPMd, or
+  Deflate64 without the `deflate64` extra), are skipped with a warning. Archives that pass their `ExtractionLimits` raise
   `ExtractionLimitError`, checked on the bytes actually read.
 - **No silent overwrites.** `move`, `copy` and the renames skip a file whose target
   exists; `overwrite=True` (`--overwrite`) replaces it, and `unique_names=True`
@@ -849,7 +856,7 @@ The implementation modules are private; the public API is re-exported from
 | `_duplicates.py`                            | Duplicate detection                                  |
 | `_cleaning.py`                              | Cache discovery and deletion                         |
 | `_compression.py`                           | zip, tar.gz and gz creation and extraction           |
-| `_archives.py`                              | Archive streaming and extraction limits              |
+| `_archives.py`, `_deflate64.py`             | Archive streaming, extraction limits, Deflate64      |
 | `_filenames.py`                             | Safe file names, slugs and numbered unique names     |
 | `_naming.py`                                | snake_case, camelCase and PascalCase conversion      |
 | `_progress.py`, `_atomic.py`                | Progress meters and interrupt-safe file writes       |
