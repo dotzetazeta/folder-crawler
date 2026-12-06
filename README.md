@@ -458,7 +458,8 @@ is_archive_name("photos.7z")  # False
 
 for member, reader in iter_archive_members("backup.zip", limits=limits):
     if reader is None:
-        continue  # encrypted member, link or special file
+        print(member.name, member.reason)  # encrypted, unsupported compression, link
+        continue
     digest = hashlib.blake2b(reader.read()).hexdigest()
     member.name, member.size, member.mtime, member.compressed_size
 
@@ -471,7 +472,10 @@ Limits are checked against the bytes actually read, never against the sizes an a
 header claims. `None` turns one limit off. `iter_archive_members` yields
 `(ArchiveMember, reader)` pairs for zip, tar.gz and gz archives, leaves out
 directories, and yields `None` instead of a reader for members it cannot read
-(`ArchiveMember.readable` is then false). A reader is valid only until the next member
+(`ArchiveMember.readable` is then false and `ArchiveMember.reason` says why): encrypted
+zip members, zip members packed with a method Python cannot unpack (Deflate64, which
+Windows uses for large zip files, or PPMd; unpack those with 7-Zip), and links and
+special files in tar archives. A reader is valid only until the next member
 is requested. A `.gz` file is one member named after it without `.gz`, and its `size` is
 `None`. A zip archive passed as a file object must be seekable; `name` tells the format
 of an archive passed as a file object.
@@ -733,7 +737,7 @@ keyword-only.
 | `ProtectedPaths` | `contains_file(path)`, `contains_dir(directory)` |
 | `UniqueNames` | `UniqueNames(directory)`; `reserve(name)` returns `name` or its first free `stem-NN.ext` form and marks it taken, ignoring case; `directory` |
 | `ExtractionLimits` | `max_total_bytes=16 GiB`, `max_members=100000`, `max_ratio=200.0`, `ratio_floor_bytes=16 MiB`; `None` turns a limit off (frozen) |
-| `ArchiveMember` | `name`, `size` (`None` for `.gz`), `mtime`, `compressed_size`, `readable=True` (frozen) |
+| `ArchiveMember` | `name`, `size` (`None` for `.gz`), `mtime`, `compressed_size`, `readable=True`, `reason=None` (why a member cannot be read) (frozen) |
 | `ExtractionBudget` | `ExtractionBudget(limits, archive_name, *, compressed_size=None)`; `add_member()`, `add_bytes(count)`, `members`, `total_bytes`; counts one archive against its limits |
 | `LimitedReader` | `LimitedReader(reader, budget, *, member_name, compressed_size=None)`; `read(size=-1)`, `close()`, `bytes_read`; a binary stream that charges every read to `budget` |
 | `SortBy`, `SortOrder`, `DuplicateBy`, `KeepWhich`, `NameCase`, `ArchiveFormat` | `Literal` types of the accepted strings |
@@ -821,8 +825,9 @@ except CrawlerError as exc:
   files and search results are written to a temporary file first and moved into place
   once complete.
 - **Extraction.** Archive and bundle members that would land outside the destination
-  raise `UnsafePathError`; links and special files in tar archives and encrypted zip
-  members are skipped. Archives that pass their `ExtractionLimits` raise
+  raise `UnsafePathError`; links and special files in tar archives, and encrypted zip
+  members and zip members with an unsupported compression method (such as Deflate64),
+  are skipped with a warning. Archives that pass their `ExtractionLimits` raise
   `ExtractionLimitError`, checked on the bytes actually read.
 - **No silent overwrites.** `move`, `copy` and the renames skip a file whose target
   exists; `overwrite=True` (`--overwrite`) replaces it, and `unique_names=True`

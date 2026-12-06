@@ -40,6 +40,20 @@ _MIB = 1024 * 1024
 _GIB = 1024 * _MIB
 
 _ZIP_ENCRYPTED_FLAG = 0x1
+_ZIP_METHODS_WITHOUT_MODULE = frozenset({zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED})
+# Methods Python can unpack when the module is there: bzip2, LZMA, Zstandard.
+_ZIP_METHOD_MODULES: dict[int, str] = {12: "bz2", 14: "lzma", 93: "compression.zstd"}
+_ZIP_METHOD_NAMES: dict[int, str] = {
+    1: "Shrink",
+    6: "Implode",
+    9: "Deflate64",
+    12: "bzip2",
+    14: "LZMA",
+    93: "Zstandard",
+    95: "XZ",
+    98: "PPMd",
+    99: "AES encryption",
+}
 
 
 @dataclass(frozen=True)
@@ -72,8 +86,9 @@ class ArchiveMember:
     `name` is the member name as stored, with `/` separators. `size` is the
     uncompressed size the archive header claims, or `None` when the format does
     not record it (`.gz`). `compressed_size` is `None` when unknown. `readable`
-    is false for encrypted members, links and special files, which are yielded
-    without a reader.
+    is false for encrypted members, zip members packed with a compression method
+    Python cannot unpack (such as Deflate64), links and special files, which are
+    yielded without a reader; `reason` then says why.
     """
 
     name: str
@@ -81,6 +96,7 @@ class ArchiveMember:
     mtime: float
     compressed_size: int | None
     readable: bool = True
+    reason: str | None = None
 
 
 class BinaryReader(Protocol):
@@ -244,15 +260,16 @@ def _iter_zip(
             if info.is_dir():
                 continue
             budget.add_member()
-            is_encrypted = bool(info.flag_bits & _ZIP_ENCRYPTED_FLAG)
+            reason = _zip_unreadable_reason(info)
             member = ArchiveMember(
                 name=info.filename,
                 size=info.file_size,
                 mtime=_zip_mtime(info),
                 compressed_size=info.compress_size,
-                readable=not is_encrypted,
+                readable=reason is None,
+                reason=reason,
             )
-            if is_encrypted:
+            if reason is not None:
                 yield member, None
                 continue
             with zip_file.open(info) as raw_reader:
@@ -281,6 +298,7 @@ def _iter_tar_gz(
                 mtime=float(info.mtime),
                 compressed_size=None,
                 readable=info.isfile(),
+                reason=None if info.isfile() else "link or special file",
             )
             raw_reader = tar_file.extractfile(info) if info.isfile() else None
             if raw_reader is None:
@@ -320,6 +338,34 @@ def _iter_gz(
             member_name=member.name,
             compressed_size=compressed_size,
         )
+
+
+def _zip_unreadable_reason(info: zipfile.ZipInfo) -> str | None:
+    """Return why a zip member cannot be read, or `None` if it can.
+
+    Encrypted members cannot be read without a password, and members packed
+    with a method Python's zipfile does not support (Deflate64, which Windows
+    uses for large zip files, PPMd, ...) or whose module is missing cannot be
+    unpacked at all.
+    """
+    if info.flag_bits & _ZIP_ENCRYPTED_FLAG:
+        return "encrypted"
+    method = info.compress_type
+    if method in _ZIP_METHODS_WITHOUT_MODULE:
+        return None
+    module = _ZIP_METHOD_MODULES.get(method)
+    if module is not None and _has_module(module):
+        return None
+    name = _ZIP_METHOD_NAMES.get(method, f"method {method}")
+    return f"compression {name} is not supported; unpack it with 7-Zip"
+
+
+def _has_module(name: str) -> bool:
+    try:
+        __import__(name)
+    except ImportError:
+        return False
+    return True
 
 
 def _zip_mtime(info: zipfile.ZipInfo) -> float:

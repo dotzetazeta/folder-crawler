@@ -134,3 +134,43 @@ def test_extract_applies_limits(tmp_path: Path) -> None:
         extract(archive, tmp_path / "out", limits=limits)
 
     assert not (tmp_path / "out" / "zeros.bin").exists()
+
+
+def _with_method(path: Path, name: str, method: int) -> Path:
+    """Rewrite the compression method of member `name`, as Deflate64 zips have."""
+    data = bytearray(path.read_bytes())
+    encoded = name.encode("ascii")
+    for signature, offset in ((b"PK\x03\x04", 8), (b"PK\x01\x02", 10)):
+        start = 0
+        while (found := data.find(signature, start)) != -1:
+            start = found + 4
+            name_at = found + (30 if signature == b"PK\x03\x04" else 46)
+            if data[name_at : name_at + len(encoded)] == encoded:
+                data[found + offset : found + offset + 2] = method.to_bytes(2, "little")
+    path.write_bytes(bytes(data))
+    return path
+
+
+def test_iter_archive_members_skips_unsupported_compression(tmp_path: Path) -> None:
+    archive = _zip(tmp_path / "big.zip", {"a.txt": b"first", "b.txt": b"second"})
+    _with_method(archive, "a.txt", 9)
+
+    found = {}
+    for member, reader in iter_archive_members(archive):
+        found[member.name] = (member.readable, member.reason, reader is not None)
+        if reader is not None:
+            assert reader.read() == b"second"
+
+    assert found["a.txt"][0] is False
+    assert "Deflate64" in (found["a.txt"][1] or "")
+    assert found["b.txt"] == (True, None, True)
+
+
+def test_extract_skips_unsupported_compression(tmp_path: Path) -> None:
+    archive = _zip(tmp_path / "big.zip", {"a.txt": b"first", "b.txt": b"second"})
+    _with_method(archive, "a.txt", 9)
+
+    extract(archive, tmp_path / "out")
+
+    assert not (tmp_path / "out" / "a.txt").exists()
+    assert (tmp_path / "out" / "b.txt").read_bytes() == b"second"

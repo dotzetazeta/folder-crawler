@@ -4,6 +4,21 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [1.1.1] - 2026-12-06
+
+### Fixed
+
+- `iter_archive_members` and `extract` no longer stop with `NotImplementedError: That
+  compression method is not supported` on a zip member packed with a method Python
+  cannot unpack, such as Deflate64, which Windows uses for large zip files. The member
+  is yielded without a reader (and skipped with a warning by `extract`), and the rest
+  of the archive is read.
+
+### Added
+
+- `ArchiveMember.reason`: why a member has no reader (encrypted, unsupported
+  compression, or a link or special file).
+
 ## [1.1.0] - 2026-12-05
 
 ### Added

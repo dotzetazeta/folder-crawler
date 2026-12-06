@@ -25,6 +25,7 @@ from crawler._archives import DEFAULT_EXTRACTION_LIMITS
 from crawler._archives import ExtractionBudget
 from crawler._archives import ExtractionLimits
 from crawler._archives import LimitedReader
+from crawler._archives import _zip_unreadable_reason
 from crawler._atomic import atomic_path
 from crawler._exceptions import UnsafePathError
 from crawler._exceptions import UnsupportedArchiveError
@@ -51,7 +52,6 @@ ArchiveFormat = Literal["zip", "tar.gz", "gz"]
 PathLike = str | os.PathLike[str]
 
 _COPY_BUFFER_BYTES = 1024 * 1024
-_ZIP_ENCRYPTED_FLAG = 0x1
 
 
 def archive_format(path: PathLike) -> ArchiveFormat:
@@ -263,7 +263,9 @@ def extract_zip(
 
     Existing files are kept unless `overwrite` is true. Raise `UnsafePathError`
     when a member would land outside `destination`, and `ExtractionLimitError`
-    past `limits`. Encrypted members are skipped. Return the extracted files.
+    past `limits`. Encrypted members and members packed with a compression
+    method Python cannot unpack, such as Deflate64, are skipped with a logged
+    warning. Return the extracted files.
     """
     target_dir = _prepare_destination(destination)
     budget = _budget_for(archive, limits, with_size=False)
@@ -280,8 +282,9 @@ def extract_zip(
                 target.mkdir(parents=True, exist_ok=True)
                 continue
             budget.add_member()
-            if info.flag_bits & _ZIP_ENCRYPTED_FLAG:
-                logger.warning("Skipping encrypted member %s", info.filename)
+            reason = _zip_unreadable_reason(info)
+            if reason is not None:
+                logger.warning("Skipping member %s: %s", info.filename, reason)
                 continue
             modified = time.mktime((*info.date_time, 0, 0, -1))
             with zip_file.open(info) as raw_reader:
