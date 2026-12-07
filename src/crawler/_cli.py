@@ -347,6 +347,7 @@ def _run_find(args: argparse.Namespace) -> None:
         category=args.category,
         glob=args.glob,
         regex=args.regex,
+        ignore_case=args.ignore_case,
         modified_after=args.modified_after,
         modified_before=args.modified_before,
         min_size=args.min_size,
@@ -611,6 +612,9 @@ def _add_find_command(commands: _Commands) -> None:
         examples=(
             "crawler find --root ~/Downloads",
             "crawler find --ext py md --name test",
+            'crawler find --root D:/Backups --glob "old/Temp/**"',
+            'crawler find --root D:/Backups --glob "**/temp/*.log" --ignore-case',
+            'crawler find --regex "/old/Temp/" -i',
             "crawler find --category images --modified-after 2024-01-01",
             "crawler find --min-size 10000000 --sort-by size --sort-order desc",
             "crawler find --ext log --root D:/ --remove --dry-run",
@@ -629,10 +633,23 @@ def _add_find_command(commands: _Commands) -> None:
     )
     filters.add_argument("--category", choices=CATEGORIES, help="file category")
     filters.add_argument(
-        "--glob", metavar="PATTERN", help="file name pattern, such as 'IMG_*.jpg'"
+        "--glob",
+        metavar="PATTERN",
+        help=(
+            "file name pattern, such as 'IMG_*.jpg'; with a /, a pattern for the"
+            " end of the path, such as 'old/Temp/**' (** crosses directories)"
+        ),
     )
     filters.add_argument(
-        "--regex", metavar="PATTERN", help="regular expression for the full path"
+        "--regex",
+        metavar="PATTERN",
+        help="regular expression searched in the full path, written with /",
+    )
+    filters.add_argument(
+        "-i",
+        "--ignore-case",
+        action="store_true",
+        help="match --glob and --regex without regard to case",
     )
     filters.add_argument(
         "--modified-after", metavar="DATE", help="modified on or after YYYY-MM-DD"

@@ -51,3 +51,37 @@ def test_filter_checks_size_and_date(tmp_path: Path) -> None:
     assert FileFilter(min_size=5, modified_after="2024-01-01").matches(str(path))
     assert not FileFilter(max_size=4).matches(str(path))
     assert not FileFilter(modified_before="2024-01-01").matches(str(path))
+
+
+def test_glob_with_a_slash_matches_the_end_of_the_path() -> None:
+    right_in = FileFilter(glob="old/Temp/*")
+    below = FileFilter(glob="old/Temp/**")
+    assert right_in.matches("D:/Backups/old/Temp/a.txt")
+    assert not right_in.matches("D:/Backups/old/Temp/sub/b.txt")
+    assert below.matches("D:/Backups/old/Temp/sub/b.txt")
+    assert not below.matches("D:/Backups/bold/Temp/a.txt")
+    assert not below.matches("D:/Backups/old/Temp2/a.txt")
+
+
+def test_glob_with_double_star_directories_and_drives() -> None:
+    logs = FileFilter(glob="**/logs/*.log")
+    assert logs.matches("/data/app/logs/x.log")
+    assert logs.matches("/logs/x.log")
+    assert not logs.matches("/data/app/logs/x.txt")
+    anchored = FileFilter(glob="D:/Backups/*/a.txt")
+    assert anchored.matches("D:/Backups/old/a.txt")
+    assert not anchored.matches("E:/D:/Backups/old/a.txt")
+    assert not anchored.matches("D:/Backups/old/deeper/a.txt")
+
+
+def test_glob_classes_and_backslashes() -> None:
+    assert FileFilter(glob="IMG_[0-9]*.jpg").matches("/p/IMG_1.jpg")
+    assert not FileFilter(glob="IMG_[!0-9]*.jpg").matches("/p/IMG_1.jpg")
+    assert FileFilter(glob="old\\Temp\\*").matches("D:/old/Temp/a.txt")
+
+
+def test_ignore_case_applies_to_glob_and_regex() -> None:
+    assert not FileFilter(glob="old/temp/*").matches("D:/old/Temp/a.txt")
+    assert FileFilter(glob="old/temp/*", ignore_case=True).matches("D:/old/Temp/a.txt")
+    assert FileFilter(glob="*.JPG", ignore_case=True).matches("/p/a.jpg")
+    assert FileFilter(regex="/OLD/temp/", ignore_case=True).matches("D:/old/Temp/a")

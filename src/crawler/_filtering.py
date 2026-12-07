@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import fnmatch
 import os
 import re
 from collections.abc import Iterable
@@ -14,8 +13,9 @@ from crawler._categories import CATEGORIES
 from crawler._categories import categorize
 from crawler._categories import normalize_extensions
 
-__all__ = ["FileFilter", "coerce_datetime"]
+__all__ = ["FileFilter", "coerce_datetime", "compile_glob"]
 
+_DRIVE = re.compile(r"^[A-Za-z]:/")
 _DATE_FORMATS = ("%Y-%m-%d", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%d %H:%M:%S")
 
 
@@ -31,6 +31,57 @@ def coerce_datetime(value: datetime | str | None) -> datetime | None:
     raise ValueError(f"Unrecognized date format {value!r}, use YYYY-MM-DD")
 
 
+def compile_glob(
+    pattern: str | None, *, ignore_case: bool = False
+) -> re.Pattern[str] | None:
+    """Return a regular expression for a `FileFilter.glob` pattern.
+
+    A pattern without `/` matches a whole file name. A pattern with `/` matches
+    the end of a posix-style path, starting at a directory boundary, or the
+    whole path when it starts with `/` or a drive such as `D:/`. `*` and `?`
+    never match `/`, `**` matches anything, and `[...]` is a character class.
+    """
+    if not pattern:
+        return None
+    text = pattern.replace("\\", "/")
+    pieces: list[str] = []
+    index = 0
+    while index < len(text):
+        character = text[index]
+        if text.startswith("**/", index):
+            pieces.append("(?:.*/)?")
+            index += 3
+            continue
+        if text.startswith("**", index):
+            pieces.append(".*")
+            index += 2
+            continue
+        if character == "*":
+            pieces.append("[^/]*")
+        elif character == "?":
+            pieces.append("[^/]")
+        elif character == "[":
+            end = text.find("]", index + 2)
+            if end == -1:
+                pieces.append(re.escape(character))
+            else:
+                inner = text[index + 1 : end]
+                if inner.startswith("!"):
+                    inner = "^" + inner[1:]
+                pieces.append(f"[{inner}]")
+                index = end
+        else:
+            pieces.append(re.escape(character))
+        index += 1
+    body = "".join(pieces)
+    if "/" not in text or text.startswith("/") or _DRIVE.match(text):
+        expression = f"^{body}$"
+    else:
+        expression = f"(?:^|/){body}$"
+    flags = re.IGNORECASE if ignore_case else 0
+    return re.compile(expression, flags)
+
+
 @dataclass
 class FileFilter:
     """Search criteria for `Crawler.find`. Every criterion that is set must match.
@@ -40,8 +91,16 @@ class FileFilter:
     - `name`: substring of the file name, case-insensitive.
     - `extensions`: such as `[".py", "md"]`; the leading dot is optional.
     - `category`: one of `CATEGORIES`, such as `"images"`.
-    - `glob`: fnmatch pattern matched against the file name, such as `"test_*.py"`.
-    - `regex`: regular expression searched in the full posix-style path.
+    - `glob`: pattern for the file name, such as `"test_*.py"`. A pattern with
+      a `/` is matched against the end of the path instead, so `"old/Temp/*"`
+      matches the files right in any `old/Temp` directory and `"old/Temp/**"`
+      every file below one. `*` and `?` stop at `/`, `**` does not, and a
+      pattern that starts with `/` or a drive (`"D:/Backups/**"`) is matched
+      against the whole path.
+    - `regex`: regular expression searched in the full posix-style path, which
+      uses `/` on Windows too.
+    - `ignore_case`: match `name`, `glob` and `regex` without regard to case.
+      `name` always ignores case.
     - `modified_after`, `modified_before`: a `datetime` or `"YYYY-MM-DD"`.
     - `min_size`, `max_size`: size in bytes.
 
@@ -53,6 +112,7 @@ class FileFilter:
     category: str | None = None
     glob: str | None = None
     regex: str | None = None
+    ignore_case: bool = False
     modified_after: datetime | str | None = None
     modified_before: datetime | str | None = None
     min_size: int | None = None
@@ -62,6 +122,9 @@ class FileFilter:
         init=False, repr=False, compare=False, default=None
     )
     _pattern: re.Pattern[str] | None = field(
+        init=False, repr=False, compare=False, default=None
+    )
+    _glob: re.Pattern[str] | None = field(
         init=False, repr=False, compare=False, default=None
     )
     _after: float | None = field(init=False, repr=False, compare=False, default=None)
@@ -76,7 +139,9 @@ class FileFilter:
         after = coerce_datetime(self.modified_after)
         before = coerce_datetime(self.modified_before)
         self._extensions = normalize_extensions(self.extensions)
-        self._pattern = re.compile(self.regex) if self.regex else None
+        flags = re.IGNORECASE if self.ignore_case else 0
+        self._pattern = re.compile(self.regex, flags) if self.regex else None
+        self._glob = compile_glob(self.glob, ignore_case=self.ignore_case)
         self._after = after.timestamp() if after else None
         self._before = before.timestamp() if before else None
 
@@ -100,8 +165,12 @@ class FileFilter:
                 return False
         if self.category and categorize(path) != self.category:
             return False
-        if self.glob and not fnmatch.fnmatch(file_name, self.glob):
-            return False
+        if self._glob is not None:
+            subject = file_name
+            if "/" in (self.glob or "").replace("\\", "/"):
+                subject = path
+            if not self._glob.search(subject):
+                return False
         if self._pattern and not self._pattern.search(path):
             return False
         return self._matches_stat(path)

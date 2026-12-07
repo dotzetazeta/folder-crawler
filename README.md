@@ -1,9 +1,26 @@
 # Crawler
 
+[![CI](https://github.com/dotzetazeta/folder-crawler/actions/workflows/ci.yml/badge.svg)](https://github.com/dotzetazeta/folder-crawler/actions/workflows/ci.yml)
+[![PyPI version](https://img.shields.io/pypi/v/folder-crawler.svg)](https://pypi.org/project/folder-crawler/)
+[![Python versions](https://img.shields.io/pypi/pyversions/folder-crawler.svg)](https://pypi.org/project/folder-crawler/)
+[![Downloads](https://static.pepy.tech/badge/folder-crawler/month)](https://pepy.tech/project/folder-crawler)
+[![Codecov](https://codecov.io/gh/dotzetazeta/folder-crawler/branch/master/graph/badge.svg)](https://codecov.io/gh/dotzetazeta/folder-crawler)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/dotzetazeta/folder-crawler/badge)](https://scorecard.dev/viewer/?uri=github.com/dotzetazeta/folder-crawler)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/dotzetazeta/folder-crawler/blob/master/LICENSE)
+
 Fast, low-memory file crawler for local disks. It scans a directory once, then lets you
 search, categorize, deduplicate, move, copy, rename, clean, compress and bundle the
-files it found. Built as the scanning layer for a file organizer, but usable on its own,
-as a library or from the command line.
+files it found.
+
+Use it as a Python library or from the command line. It is published on PyPI as
+`folder-crawler`; the command and the import name are `crawler`.
+
+```bash
+pip install folder-crawler
+crawler stats --root ~/Downloads
+```
+
+## Features
 
 - Handles any file type: Python code, documents, images, audio, video, archives and more.
 - Scans every file by default, hidden ones included. Filters and ignored directories are
@@ -21,6 +38,7 @@ as a library or from the command line.
 
 ## Contents
 
+- [Features](#features)
 - [Installation](#installation)
 - [Quick start](#quick-start)
 - [Command line](#command-line)
@@ -33,13 +51,7 @@ as a library or from the command line.
 ## Installation
 
 ```bash
-pip install .
-```
-
-For development, install it in editable mode with the test and lint tools:
-
-```bash
-pip install -e ".[dev]"
+pip install folder-crawler
 ```
 
 This installs the `crawler` command and the importable `crawler` package.
@@ -49,11 +61,10 @@ Windows Explorer packs large zip files with Deflate64, which Python cannot unpac
 its own. Install the `deflate64` extra to read and extract such members:
 
 ```bash
-pip install ".[deflate64]"
+pip install "folder-crawler[deflate64]"
 ```
 
-The `crawler-flatten` and `crawler-office` tools of version 1.1.0 moved to their own
-package, `doctree`, which builds on `crawler`.
+For development, see [Development](#development).
 
 ## Quick start
 
@@ -164,13 +175,16 @@ crawler find --ext pst ost --root E:/ --copy-to E:/Mail --unique-names
 crawler extract photos.zip --to tmp --rename-case snake
 ```
 
-`--dry-run`, `--overwrite` and `--unique-names` apply to every step. With
-`--unique-names`, a file whose name is already taken in the target directory is moved or
-copied under the first free numbered name (`mail.pst`, `mail-01.pst`, `mail-02.pst`,
-...) instead of being skipped, so nothing is skipped or replaced; it cannot be combined
-with `--overwrite`. Paths that arrive at `compress` from a pipe or an earlier step are
-stored relative to `--root` when you give one, or else to the deepest folder that holds
-them all, so folder structure is kept and names do not collide.
+How the steps share options:
+
+- `--dry-run`, `--overwrite` and `--unique-names` apply to every step.
+- With `--unique-names`, a file whose name is already taken in the target directory is
+  moved or copied under the first free numbered name (`mail.pst`, `mail-01.pst`,
+  `mail-02.pst`, ...), so nothing is skipped or replaced. It cannot be combined with
+  `--overwrite`.
+- Paths that arrive at `compress` from a pipe or an earlier step are stored relative to
+  `--root` when you give one, or else to the deepest folder that holds them all, so
+  folder structure is kept and names do not collide.
 
 ### Examples by command
 
@@ -180,8 +194,8 @@ crawler tree
 crawler tree --root ~/Projects --max-depth 2 --show-size
 crawler tree --hide-hidden --quiet --to-file tree.md
 
-# find filters: --name, --ext, --category, --glob, --regex, --modified-after,
-#   --modified-before, --min-size, --max-size
+# find filters: --name, --ext, --category, --glob, --regex, --ignore-case (-i),
+#   --modified-after, --modified-before, --min-size, --max-size
 # find output: --write-to FILE, --quiet; chain steps as above, --overwrite,
 #   --unique-names, --dry-run
 crawler find --root ~/Downloads                         # every file
@@ -189,6 +203,10 @@ crawler find --ext py md --name test
 crawler find --category images --modified-after 2024-01-01
 crawler find --min-size 10000000 --sort-by size --sort-order desc
 crawler find --glob "report_*.pdf" --write-to reports.txt
+crawler find --root D:/Backups --glob "old/Temp/*"     # files right in any old/Temp
+crawler find --root D:/Backups --glob "old/Temp/**"    # every file below old/Temp
+crawler find --glob "**/temp/*.log" --ignore-case       # any letter case
+crawler find --regex "/old/Temp/" -i                    # paths are written with /
 
 # stats: --json
 crawler stats --root ~/Downloads
@@ -238,11 +256,14 @@ crawler extract server.log.gz
 crawler extract disk-image.tar.gz --to E:/restore --no-limits  # beyond 16 GiB
 ```
 
-Relative file arguments start at the current directory, not at `--root`. Paths and
-results go to standard output as UTF-8 when it is a pipe; log messages and progress
-meters go to standard error. Errors exit with status 1, and Ctrl+C exits with status
-130. In Windows PowerShell 5.1, pipes between programs may garble non-ASCII file
-names; PowerShell 7, cmd and Unix shells pass them unchanged.
+**Behavior notes.**
+
+- Relative file arguments start at the current directory, not at `--root`.
+- Paths and results go to standard output, as UTF-8 when it is a pipe; log messages and
+  progress meters go to standard error.
+- Errors exit with status 1, and Ctrl+C exits with status 130.
+- In Windows PowerShell 5.1, pipes between programs may garble non-ASCII file names;
+  PowerShell 7, cmd and Unix shells pass them unchanged.
 
 ## Library guide
 
@@ -297,7 +318,9 @@ crawler.find(FileFilter(name="report"))  # part of the file name, case-insensiti
 crawler.find(FileFilter(extensions=["py", ".md"]))  # the dot is optional
 crawler.find(FileFilter(category="images"))  # one of CATEGORIES
 crawler.find(FileFilter(glob="report_*.pdf"))  # pattern for the file name
+crawler.find(FileFilter(glob="old/Temp/**"))  # with a /: the end of the path
 crawler.find(FileFilter(regex=r"/2023/.*\.jpe?g$"))  # searched in the full path
+crawler.find(FileFilter(regex="/old/temp/", ignore_case=True))  # any letter case
 crawler.find(FileFilter(modified_after="2024-01-01", modified_before=datetime.now()))
 crawler.find(FileFilter(min_size=10_000_000, max_size=50_000_000))  # bytes
 
@@ -365,16 +388,29 @@ crawler.remove(["~/Downloads/old.zip", "build"])  # permanent delete, no trash
 crawler.remove_empty_dirs()  # deepest first
 ```
 
-`move` returns the new paths and `copy` the paths of the copies, `batch_rename` and
-`rename_case` return `(old_path, new_path)` pairs, and `remove` and `remove_empty_dirs`
-return the removed paths. For `move` and `copy`, a file is skipped when its target
-already exists, unless `overwrite=True` replaces the target or `unique_names=True` moves
-or copies the file under the first free numbered name (see `UniqueNames` below). Names
-are compared without regard to case, `move` leaves files already in `destination` as
-they are, and passing both `overwrite` and `unique_names` raises `ValueError`. `copy`
-keeps modification times, writes each file under a temporary name and renames it once
-complete, copies directories with their contents, and adds the copies below the root to
-`file_paths`. A case-only rename works on case-insensitive file systems too.
+What they return:
+
+- `move` returns the new paths and `copy` the paths of the copies.
+- `batch_rename` and `rename_case` return `(old_path, new_path)` pairs.
+- `remove` and `remove_empty_dirs` return the removed paths.
+
+When a target exists:
+
+- For `move` and `copy`, a file is skipped when its target already exists, unless
+  `overwrite=True` replaces the target or `unique_names=True` moves or copies the file
+  under the first free numbered name (see `UniqueNames` below).
+- Names are compared without regard to case, and `move` leaves files already in
+  `destination` as they are.
+- Passing both `overwrite` and `unique_names` raises `ValueError`.
+
+How `copy` works:
+
+- It keeps modification times.
+- It writes each file under a temporary name and renames it once complete.
+- It copies directories with their contents, and adds the copies below the root to
+  `file_paths`.
+
+A case-only rename works on case-insensitive file systems too.
 
 ### Cleaning caches
 
@@ -427,11 +463,12 @@ crawler.compress("docs.zip", crawler.find(FileFilter(category="documents")))
 crawler.compress("everything.tar.gz")  # every scanned file
 ```
 
-Without `root`, each source is stored under its own name and directories keep their
-structure, empty subdirectories included. `Crawler.compress` stores names relative to
-the crawler's root. All functions return the paths they wrote. An existing archive
-raises `FileExistsError` unless `overwrite=True`; existing extracted files are kept and
-skipped unless `overwrite=True`.
+- Without `root`, each source is stored under its own name and directories keep their
+  structure, empty subdirectories included.
+- `Crawler.compress` stores names relative to the crawler's root.
+- All functions return the paths they wrote.
+- An existing archive raises `FileExistsError` unless `overwrite=True`; existing
+  extracted files are kept and skipped unless `overwrite=True`.
 
 ### Archive limits and streaming
 
@@ -476,16 +513,25 @@ with open("download.bin", "rb") as handle:
 ```
 
 Limits are checked against the bytes actually read, never against the sizes an archive
-header claims. `None` turns one limit off. `iter_archive_members` yields
-`(ArchiveMember, reader)` pairs for zip, tar.gz and gz archives, leaves out
-directories, and yields `None` instead of a reader for members it cannot read
-(`ArchiveMember.readable` is then false and `ArchiveMember.reason` says why): encrypted
-zip members, zip members packed with a method that cannot be unpacked (PPMd or
-Implode; unpack those with 7-Zip, and Deflate64 without the `deflate64` extra, see
-[Installation](#installation)), and links and special files in tar archives. A reader is valid only until the next member
-is requested. A `.gz` file is one member named after it without `.gz`, and its `size` is
-`None`. A zip archive passed as a file object must be seekable; `name` tells the format
-of an archive passed as a file object.
+header claims. `None` turns one limit off.
+
+`iter_archive_members` yields `(ArchiveMember, reader)` pairs for zip, tar.gz and gz
+archives and leaves out directories. It yields `None` instead of a reader for members
+it cannot read; `ArchiveMember.readable` is then false and `ArchiveMember.reason` says
+why. Those members are:
+
+- encrypted zip members;
+- zip members packed with a method that cannot be unpacked: PPMd or Implode (unpack
+  those with 7-Zip), and Deflate64 without the `deflate64` extra (see
+  [Installation](#installation));
+- links and special files in tar archives.
+
+Also:
+
+- A reader is valid only until the next member is requested.
+- A `.gz` file is one member named after it without `.gz`, and its `size` is `None`.
+- A zip archive passed as a file object must be seekable; `name` tells the format of an
+  archive passed as a file object.
 
 ### File names
 
@@ -514,18 +560,22 @@ names.reserve("mail.pst")  # 'mail-02.pst'
 names.reserve("backup.tar.gz")  # 'backup.tar.gz'; a clash gives 'backup-01.tar.gz'
 ```
 
-`safe_filename` changes a name as little as needed to be valid on Windows, macOS and
-Linux: forbidden characters become `replacement` (default: `_`), whitespace runs become
-one space, trailing dots and spaces go, device names such as `CON` get a trailing `_`,
-and the stem is shortened to fit `max_length` (default: 200) with the extension kept.
-`slugify` lowercases, turns accented Latin letters into ASCII (Turkish, German and
-Nordic letters included), keeps letters of other scripts, and joins the words with
-`separator` (default: `-`). `split_extension` keeps `.tar.gz`, `.tar.bz2` and `.tar.xz`
-together and does not treat a leading dot, a suffix over ten characters or a suffix with
-a space as an extension. `UniqueNames(directory)` hands out names that are free in
-`directory` (which may not exist yet): `reserve(name)` returns `name`, or the first free
-`stem-NN.ext` form of it, and marks it taken. Names on disk and names reserved earlier
-both count, without regard to case, so a dry run plans the same names as a real run.
+- **`safe_filename`** changes a name as little as needed to be valid on Windows, macOS
+  and Linux:
+  - forbidden characters become `replacement` (default: `_`);
+  - whitespace runs become one space, and trailing dots and spaces go;
+  - device names such as `CON` get a trailing `_`;
+  - the stem is shortened to fit `max_length` (default: 200), with the extension kept.
+- **`slugify`** lowercases, turns accented Latin letters into ASCII (Turkish, German
+  and Nordic letters included), keeps letters of other scripts, and joins the words
+  with `separator` (default: `-`).
+- **`split_extension`** keeps `.tar.gz`, `.tar.bz2` and `.tar.xz` together. It does not
+  treat a leading dot, a suffix over ten characters or a suffix with a space as an
+  extension.
+- **`UniqueNames(directory)`** hands out names that are free in `directory`, which may
+  not exist yet. `reserve(name)` returns `name`, or the first free `stem-NN.ext` form of
+  it, and marks it taken. Names on disk and names reserved earlier both count, without
+  regard to case, so a dry run plans the same names as a real run.
 
 ### Case conversion
 
@@ -591,11 +641,12 @@ crawler.join_package(
 Crawler.split_package(bundle, "restored", overwrite=False)
 ```
 
-Without `files`, stripping only touches `.py` files outside version control data and
-environments. Files that are not valid Python are skipped. Stripping docstrings goes
-through `ast.unparse`, which also drops all comments. `join_package` leaves out binary
-files, version control data and environments, and `extra_files` only matters together
-with `include_extensions` (default: `DEFAULT_BUNDLE_EXTRA_FILES`).
+- Without `files`, stripping only touches `.py` files outside version control data and
+  environments. Files that are not valid Python are skipped.
+- Stripping docstrings goes through `ast.unparse`, which also drops all comments.
+- `join_package` leaves out binary files, version control data and environments.
+- `extra_files` only matters together with `include_extensions` (default:
+  `DEFAULT_BUNDLE_EXTRA_FILES`).
 
 ### Progress and interruption
 
@@ -733,7 +784,7 @@ keyword-only.
 | Name | Fields or methods |
 |------|-------------------|
 | `ScanOptions` | `recursive=True`, `ignore_dirs=frozenset()`, `follow_symlinks=False`, `skip_protected=False` (frozen) |
-| `FileFilter` | `name`, `extensions`, `category`, `glob`, `regex`, `modified_after`, `modified_before`, `min_size`, `max_size`; `matches(path)`, `needs_stat` |
+| `FileFilter` | `name`, `extensions`, `category`, `glob`, `regex`, `ignore_case`, `modified_after`, `modified_before`, `min_size`, `max_size`; `matches(path)`, `needs_stat` |
 | `StripOptions` | `strip_comments=True`, `strip_docstrings=True`, `run_isort=True`, `run_black=True` (frozen) |
 | `DuplicateGroup` | `key`, `size`, `files` |
 | `Summary` | `root`, `file_count`, `total_size`, `by_extension`, `by_category`, `total_size_human`, `to_dict()` |
@@ -872,11 +923,22 @@ The implementation modules are private; the public API is re-exported from
 
 ## Development
 
+Clone the repository and install it in editable mode with the test and lint tools:
+
 ```bash
-pip install -e ".[dev]"
+git clone https://github.com/dotzetazeta/folder-crawler.git
+cd folder-crawler
+pip install -e ".[dev,deflate64]"
 black src tests
 isort src tests
 ruff check src tests
 mypy src
 pytest
 ```
+
+Publishing a GitHub release (tag `vX.Y.Z`) builds the package and uploads it to PyPI
+through [`publish.yml`](https://github.com/dotzetazeta/folder-crawler/blob/master/.github/workflows/publish.yml), with PyPI trusted publishing.
+
+## License
+
+MIT; see [LICENSE](https://github.com/dotzetazeta/folder-crawler/blob/master/LICENSE).

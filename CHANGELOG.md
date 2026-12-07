@@ -4,6 +4,27 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [1.3.1] - 2026-12-07
+
+### Changed
+
+- Published on PyPI as `folder-crawler` (`pip install folder-crawler`), since the name
+  `crawler` is taken there. The command and the import name stay `crawler`.
+- The README has badges, an install from PyPI and shorter paragraphs.
+- GitHub workflows for tests on Windows, macOS and Linux, coverage, OpenSSF Scorecard
+  and publishing to PyPI.
+
+## [1.3.0] - 2026-12-07
+
+### Added
+
+- `find --glob` takes a pattern for the path when it holds a `/`: `"old/Temp/*"`
+  matches the files right in any `old/Temp` directory, `"old/Temp/**"` every file
+  below one, and `"D:/Backups/*/a.txt"` is matched against the whole path. `*` and `?`
+  stay within a directory, `**` crosses directories (`FileFilter.glob`).
+- `find --ignore-case` (`-i`) and `FileFilter.ignore_case`: match `--glob` and
+  `--regex` without regard to case, as Windows does for names.
+
 ## [1.2.0] - 2026-12-06
 
 ### Added
@@ -11,7 +32,7 @@ All notable changes to this project are documented here. The format follows
 - Zip members packed with Deflate64 (compression method 9), which Windows Explorer
   writes for large zip files, are read by `iter_archive_members` and unpacked by
   `extract` when the optional `inflate64` package is installed
-  (`pip install crawler[deflate64]`). The CRC of each such member is checked.
+  (`pip install folder-crawler[deflate64]`). The CRC of each such member is checked.
 
 ## [1.1.1] - 2026-12-06
 

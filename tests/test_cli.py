@@ -370,3 +370,20 @@ def test_chained_rename_passes_unchanged_files_on(
         (tmp_path / "photo_1.jpg").as_posix(),
         (tmp_path / "keep.jpg").as_posix(),
     ]
+
+
+def test_find_glob_with_a_path_and_ignore_case(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "old" / "Temp" / "sub").mkdir(parents=True)
+    (tmp_path / "old" / "Temp" / "a.txt").write_text("a")
+    (tmp_path / "old" / "Temp" / "sub" / "b.txt").write_text("b")
+    (tmp_path / "other.txt").write_text("c")
+
+    main(["find", "--root", str(tmp_path), "--glob", "old/temp/**", "-i"])
+
+    printed = sorted(capsys.readouterr().out.splitlines())
+    assert printed == [
+        (tmp_path / "old" / "Temp" / "a.txt").as_posix(),
+        (tmp_path / "old" / "Temp" / "sub" / "b.txt").as_posix(),
+    ]

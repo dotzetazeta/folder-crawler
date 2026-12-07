@@ -3,7 +3,7 @@ requires = ["hatchling>=1.27.0"]
 build-backend = "hatchling.build"
 
 [project]
-name = "crawler"
+name = "folder-crawler"
 dynamic = ["version"]
 description = "Fast, low-memory file crawler: scan, search, deduplicate, clean, compress and bundle files on a local disk."
 readme = "README.md"
@@ -13,8 +13,22 @@ requires-python = ">=3.10"
 authors = [{ name = "Dot Zeta Zeta", email = "dotzetazeta@gmail.com" }]
 keywords = ["file", "search", "local-search", "directory-tree", "file-management", "file-indexing", "file-categories"]
 classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Environment :: Console",
+    "Intended Audience :: End Users/Desktop",
+    "Intended Audience :: Developers",
+    "Intended Audience :: System Administrators",
+    "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: System :: Filesystems",
+    "Topic :: System :: Archiving",
+    "Topic :: Utilities",
     "Typing :: Typed",
 ]
 dependencies = [
@@ -28,13 +42,17 @@ deflate64 = ["inflate64>=1.0.4"]
 dev = [
     "build",
     "pytest",
+    "pytest-cov",
     "ruff",
     "mypy",
     "pip-audit",
 ]
 
 [project.urls]
-Repository = "https://github.com/dotzetazeta/crawler"
+Homepage = "https://github.com/dotzetazeta/folder-crawler"
+Documentation = "https://github.com/dotzetazeta/folder-crawler#readme"
+Issues = "https://github.com/dotzetazeta/folder-crawler/issues"
+Changelog = "https://github.com/dotzetazeta/folder-crawler/blob/master/CHANGELOG.md"
 
 [project.scripts]
 crawler = "crawler._cli:main"
