@@ -21,36 +21,38 @@ __all__ = [
 
 SortBy = Literal["name", "type", "date", "size"]
 SortOrder = Literal["asc", "desc"]
-SortValue = str | float | tuple[str, str]
+# Every key ends with the path, so that equal values sort the same on every system
+# instead of in the order the file system lists them.
+SortValue = tuple[str, str] | tuple[str, str, str] | tuple[float, str]
 
 SORT_BY_CHOICES: tuple[str, ...] = get_args(SortBy)
 SORT_ORDER_CHOICES: tuple[str, ...] = get_args(SortOrder)
 
 
-def _name_key(path: str) -> str:
-    return os.path.basename(path).lower()
+def _name_key(path: str) -> tuple[str, str]:
+    return os.path.basename(path).lower(), path
 
 
-def _type_key(path: str) -> tuple[str, str]:
+def _type_key(path: str) -> tuple[str, str, str]:
     name = os.path.basename(path).lower()
-    return os.path.splitext(name)[1], name
+    return os.path.splitext(name)[1], name, path
 
 
-def _date_key(path: str) -> float:
+def _date_key(path: str) -> tuple[float, str]:
     try:
-        return os.stat(path).st_mtime
+        return os.stat(path).st_mtime, path
     except OSError:
-        return 0.0
+        return 0.0, path
 
 
-def _size_key(path: str) -> float:
+def _size_key(path: str) -> tuple[float, str]:
     try:
         file_stat = os.stat(path)
     except OSError:
-        return 0
+        return 0, path
     if not stat.S_ISREG(file_stat.st_mode):
-        return 0
-    return file_stat.st_size
+        return 0, path
+    return file_stat.st_size, path
 
 
 _SORT_KEYS: dict[str, Callable[[str], SortValue]] = {

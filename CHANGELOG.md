@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- Paths with the same sort value, such as `2019/outlook.pst` and `2020/Outlook.PST`
+  sorted by name, now sort by their path next, so the order is the same on every
+  system instead of the order the file system lists them in. Before, `find` and
+  `scan` could order them differently on Linux, and `--unique-names` could then keep
+  a different file's name.
+
 ## [1.3.1] - 2026-12-07
 
 ### Changed

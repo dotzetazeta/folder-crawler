@@ -252,8 +252,9 @@ def test_find_chain_moves_with_unique_names(
     )
 
     names = sorted(Path(line).name for line in capsys.readouterr().out.splitlines())
-    # find sorts by name, so Outlook.PST comes first and keeps its name.
-    assert names == ["Outlook.PST", "cache.ost", "outlook-01.pst"]
+    # find sorts by name, then by path, so 2019/outlook.pst comes first and keeps
+    # its name.
+    assert names == ["Outlook-01.PST", "cache.ost", "outlook.pst"]
 
 
 def test_move_command_with_unique_names(
