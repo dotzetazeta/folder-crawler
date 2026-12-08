@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.3.2] - 2026-12-08
 
 ### Fixed
 
@@ -13,6 +13,13 @@ All notable changes to this project are documented here. The format follows
   system instead of the order the file system lists them in. Before, `find` and
   `scan` could order them differently on Linux, and `--unique-names` could then keep
   a different file's name.
+
+### Changed
+
+- Tests now cover 99% of the code, up from 93%: failed copies, moves and deletes,
+  folders that cannot be read, the printed output of every command,
+  `python -m crawler`, and damaged, encrypted and unusual archives. The new tests
+  fake failures with `monkeypatch`, so they run the same on every system.
 
 ## [1.3.1] - 2026-12-07
 

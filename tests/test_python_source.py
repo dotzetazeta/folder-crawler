@@ -43,3 +43,21 @@ def test_strip_source_keeps_a_body_for_docstring_only_functions() -> None:
 def test_strip_source_rejects_invalid_python() -> None:
     with pytest.raises(SOURCE_ERRORS):
         strip_source("def broken(:\n")
+
+
+def test_docstrings_of_classes_and_async_functions_are_removed() -> None:
+    source = (
+        "class A:\n"
+        '    """Class doc."""\n'
+        "    x = 1\n"
+        "\n"
+        "async def f():\n"
+        '    """Function doc."""\n'
+        "    return 1\n"
+    )
+    options = StripOptions(run_black=False, run_isort=False)
+
+    stripped = strip_source(source, options)
+
+    assert "doc" not in stripped
+    assert "async def f" in stripped

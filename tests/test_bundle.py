@@ -41,3 +41,39 @@ def test_split_bundle_rejects_paths_outside_the_destination(tmp_path: Path) -> N
     with pytest.raises(UnsafePathError):
         split_bundle(bundle, tmp_path / "out")
     assert not (tmp_path / "escaped.txt").exists()
+
+
+def test_join_files_leaves_out_the_bundle_itself(tmp_path: Path) -> None:
+    (tmp_path / "a.txt").write_text("alpha\n", encoding="utf-8")
+    bundle = tmp_path / "bundle.txt"
+    bundle.write_text("old\n", encoding="utf-8")
+    paths = [(tmp_path / "a.txt").as_posix(), bundle.as_posix()]
+
+    joined = join_files(tmp_path.as_posix(), paths, bundle)
+
+    assert joined == 1
+
+
+def test_split_bundle_rejects_mismatched_markers(tmp_path: Path) -> None:
+    bundle = tmp_path / "bundle.txt"
+    (tmp_path / "a.txt").write_text("alpha\n", encoding="utf-8")
+    join_files(tmp_path.as_posix(), [(tmp_path / "a.txt").as_posix()], bundle)
+    text = bundle.read_text(encoding="utf-8")
+    bundle.write_text(text.replace("END FILE: a.txt", "END FILE: b.txt"), "utf-8")
+
+    with pytest.raises(BundleFormatError, match="Marker mismatch"):
+        list(iter_bundled_files(bundle))
+
+
+def test_split_bundle_keeps_existing_files(tmp_path: Path) -> None:
+    (tmp_path / "a.txt").write_text("alpha\n", encoding="utf-8")
+    bundle = tmp_path / "bundle.txt"
+    join_files(tmp_path.as_posix(), [(tmp_path / "a.txt").as_posix()], bundle)
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "a.txt").write_text("mine\n", encoding="utf-8")
+
+    restored = split_bundle(bundle, out)
+
+    assert restored == []
+    assert (out / "a.txt").read_text(encoding="utf-8") == "mine\n"

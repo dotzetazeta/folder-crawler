@@ -1,14 +1,18 @@
 from __future__ import annotations
 
+import logging
 import os
+import shutil
 import zipfile
 from pathlib import Path
 
 import pytest
 
+import crawler._core
 from crawler import Crawler
 from crawler import FileFilter
 from crawler import ScanOptions
+from crawler import StripOptions
 
 
 def _relative(paths: list[str], root: Path) -> set[str]:
@@ -394,3 +398,211 @@ def test_copy_refuses_overwrite_with_unique_names(sample_tree: Path) -> None:
         Crawler(sample_tree).copy(
             [sample_tree / "a.txt"], sample_tree, overwrite=True, unique_names=True
         )
+
+
+# Error handling and less common paths. Each test shows one way a call can go
+# wrong, or one option, and what the crawler does about it.
+
+
+def _fail(*_args: object, **_kwargs: object) -> None:
+    """Stand in for a file system call that fails, such as a locked file."""
+    raise PermissionError("access denied")
+
+
+def test_crawler_rejects_a_file_as_root(tmp_path: Path) -> None:
+    file_path = tmp_path / "notes.txt"
+    file_path.write_text("x", encoding="utf-8")
+
+    with pytest.raises(NotADirectoryError):
+        Crawler(file_path)
+
+
+def test_repr_shows_the_root_and_the_sort_options(tmp_path: Path) -> None:
+    crawler = Crawler(tmp_path, sort_by="size", sort_order="desc")
+
+    text = repr(crawler)
+
+    assert text.startswith(f"Crawler(root={tmp_path.as_posix()!r}")
+    assert "sort_by='size', sort_order='desc'" in text
+
+
+def test_group_by_category(sample_tree: Path) -> None:
+    groups = Crawler(sample_tree).group_by_category()
+
+    assert f"{sample_tree.as_posix()}/b.py" in groups["python"]
+    assert f"{sample_tree.as_posix()}/docs/readme.md" in groups["documents"]
+
+
+def test_find_with_a_size_filter_reads_file_sizes(sample_tree: Path) -> None:
+    crawler = Crawler(sample_tree)
+
+    found = _relative(crawler.find(FileFilter(min_size=40)), sample_tree)
+
+    assert found == {"b.py"}
+
+
+def test_remove_skips_missing_paths(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    missing = tmp_path / "gone.txt"
+
+    with caplog.at_level(logging.WARNING):
+        removed = Crawler(tmp_path).remove([missing])
+
+    assert removed == []
+    assert "Skipping (missing)" in caplog.text
+
+
+def test_remove_goes_on_when_a_file_cannot_be_deleted(
+    sample_tree: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr(crawler._core, "delete_path", _fail)
+
+    with caplog.at_level(logging.WARNING):
+        removed = Crawler(sample_tree).remove([sample_tree / "a.txt"])
+
+    assert removed == []
+    assert (sample_tree / "a.txt").exists()
+    assert "Could not remove" in caplog.text
+
+
+def test_remove_empty_dirs_refuses_a_protected_root(sample_tree: Path) -> None:
+    repository = Crawler(sample_tree / ".git")
+
+    assert repository.remove_empty_dirs() == []
+    assert (sample_tree / ".git/refs/heads").is_dir()
+
+
+def test_remove_empty_dirs_goes_on_when_a_directory_cannot_be_removed(
+    sample_tree: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(Path, "rmdir", _fail)
+
+    removed = Crawler(sample_tree).remove_empty_dirs()
+
+    assert removed == []
+    assert (sample_tree / "empty/nested").is_dir()
+
+
+def test_batch_rename_with_a_regular_expression(tmp_path: Path) -> None:
+    (tmp_path / "IMG_0001.jpg").write_text("x", encoding="utf-8")
+    crawler = Crawler(tmp_path)
+
+    renamed = crawler.batch_rename(
+        crawler.scan(), r"IMG_(\d+)", r"photo-\1", regex=True
+    )
+
+    assert [Path(new).name for _old, new in renamed] == ["photo-0001.jpg"]
+
+
+def test_find_duplicates_never_removes_the_only_copy_outside_an_environment(
+    sample_tree: Path,
+) -> None:
+    # pkg/data.txt in .venv is protected, so of its group only a.txt and
+    # docs/copy.txt can go, and the first of those two stays.
+    Crawler(sample_tree).find_duplicates(remove=True)
+
+    assert (sample_tree / "a.txt").exists()
+    assert not (sample_tree / "docs/copy.txt").exists()
+    assert (sample_tree / ".venv/Lib/site-packages/pkg/data.txt").exists()
+
+
+def test_find_duplicates_skips_a_group_with_one_unprotected_file(
+    sample_tree: Path,
+) -> None:
+    (sample_tree / ".venv/Lib/site-packages/pkg/extra.md").write_text(
+        "# Readme\n", encoding="utf-8"
+    )
+
+    Crawler(sample_tree).find_duplicates(remove=True)
+
+    assert (sample_tree / "docs/readme.md").exists()
+
+
+def test_move_reports_a_file_that_cannot_be_moved(
+    sample_tree: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    monkeypatch.setattr(shutil, "move", _fail)
+
+    with caplog.at_level(logging.WARNING):
+        moved = Crawler(sample_tree).move([sample_tree / "a.txt"], tmp_path / "out")
+
+    assert moved == []
+    assert "Could not move" in caplog.text
+
+
+def test_copy_reports_a_file_that_cannot_be_copied(
+    sample_tree: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    monkeypatch.setattr(shutil, "copy2", _fail)
+    destination = tmp_path / "out"
+
+    with caplog.at_level(logging.WARNING):
+        copied = Crawler(sample_tree).copy([sample_tree / "a.txt"], destination)
+
+    assert copied == []
+    assert "Could not copy" in caplog.text
+    assert list(destination.iterdir()) == []  # no partial file is left
+
+
+def test_copy_copies_a_directory_with_its_contents(
+    sample_tree: Path, tmp_path: Path
+) -> None:
+    destination = tmp_path / "out"
+
+    copied = Crawler(sample_tree).copy([sample_tree / "docs"], destination)
+
+    assert copied == [f"{destination.as_posix()}/docs"]
+    assert (destination / "docs/readme.md").read_text(encoding="utf-8") == "# Readme\n"
+
+
+def test_strip_given_files_keeps_a_backup(sample_tree: Path) -> None:
+    script = sample_tree / "b.py"
+    original = script.read_text(encoding="utf-8")
+    options = StripOptions(run_black=False, run_isort=False)
+
+    changed = Crawler(sample_tree).strip_comments_and_docstrings(
+        [script], options=options
+    )
+
+    assert changed == [script.as_posix()]
+    assert "# say hi" not in script.read_text(encoding="utf-8")
+    assert (sample_tree / "b.py.bak").read_text(encoding="utf-8") == original
+
+
+def test_strip_dry_run_changes_nothing(sample_tree: Path) -> None:
+    script = sample_tree / "b.py"
+    original = script.read_text(encoding="utf-8")
+
+    changed = Crawler(sample_tree).strip_comments_and_docstrings([script], dry_run=True)
+
+    assert changed == [script.as_posix()]
+    assert script.read_text(encoding="utf-8") == original
+    assert not (sample_tree / "b.py.bak").exists()
+
+
+def test_strip_skips_unchanged_unreadable_and_invalid_files(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    clean = tmp_path / "clean.py"
+    clean.write_text("x = 1", encoding="utf-8")  # already stripped
+    latin1 = tmp_path / "latin1.py"
+    latin1.write_bytes("# caf\xe9\n".encode("latin-1"))
+    broken = tmp_path / "broken.py"
+    broken.write_text("def (:\n", encoding="utf-8")
+    options = StripOptions(run_black=False, run_isort=False)
+
+    with caplog.at_level(logging.WARNING):
+        changed = Crawler(tmp_path).strip_comments_and_docstrings(
+            [clean, latin1, broken], options=options
+        )
+
+    assert changed == []
+    assert "Skipping unreadable file" in caplog.text
+    assert "Skipping invalid Python file" in caplog.text

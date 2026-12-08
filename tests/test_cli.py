@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import io
 import json
+import runpy
+import sys
 import zipfile
 from pathlib import Path
 
@@ -388,3 +390,136 @@ def test_find_glob_with_a_path_and_ignore_case(
         (tmp_path / "old" / "Temp" / "a.txt").as_posix(),
         (tmp_path / "old" / "Temp" / "sub" / "b.txt").as_posix(),
     ]
+
+
+# The printed output of each command, as a user sees it.
+
+
+def _terminal(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make standard input look like a terminal: nothing is piped in."""
+    terminal = io.StringIO()
+    monkeypatch.setattr(terminal, "isatty", lambda: True)
+    monkeypatch.setattr("sys.stdin", terminal)
+
+
+def test_tree_prints_the_tree(
+    sample_tree: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    main(["--root", str(sample_tree), "tree", "--max-depth", "1", "--show-size"])
+
+    out = capsys.readouterr().out
+    assert "docs/" in out
+    assert "readme.md" not in out  # below --max-depth 1
+    assert "a.txt  (5.0 B)" in out
+
+
+def test_tree_to_file_quietly(
+    sample_tree: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    markdown = tmp_path / "tree.md"
+
+    main(["--root", str(sample_tree), "tree", "--to-file", str(markdown), "--quiet"])
+
+    assert capsys.readouterr().out == ""
+    assert "readme.md" in markdown.read_text(encoding="utf-8")
+
+
+def test_stats_prints_text(
+    sample_tree: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    main(["--root", str(sample_tree), "--ignore-dir", ".venv", "stats"])
+
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0] == f"Root: {sample_tree.as_posix()}"
+    assert "Files: 9" in lines
+    assert "By category:" in lines
+    assert "By extension:" in lines
+
+
+def test_dedupe_prints_each_group(
+    sample_tree: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    main(["--root", str(sample_tree), "--ignore-dir", ".venv", "dedupe"])
+
+    out = capsys.readouterr().out
+    assert "--- duplicate group (" in out
+    assert f"  {(sample_tree / 'a.txt').as_posix()}" in out
+    assert f"  {(sample_tree / 'docs/copy.txt').as_posix()}" in out
+
+
+def test_dedupe_by_name_has_no_size(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for folder in ("one", "two"):
+        (tmp_path / folder).mkdir()
+        (tmp_path / folder / "same.txt").write_text(folder, encoding="utf-8")
+
+    main(["--root", str(tmp_path), "dedupe", "--by", "name"])
+
+    assert "size=n/a" in capsys.readouterr().out
+
+
+def test_remove_empty_dirs_command(sample_tree: Path) -> None:
+    main(["--root", str(sample_tree), "remove-empty-dirs"])
+
+    assert not (sample_tree / "empty").exists()
+    assert (sample_tree / ".git/refs/heads").is_dir()  # version control stays
+
+
+def test_compress_without_sources_packs_the_root(
+    sample_tree: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _terminal(monkeypatch)
+    archive = tmp_path / "all.zip"
+
+    main(["--root", str(sample_tree / "docs"), "compress", str(archive)])
+
+    with zipfile.ZipFile(archive) as zip_file:
+        assert sorted(zip_file.namelist()) == ["copy.txt", "readme.md"]
+
+
+def test_strip_command_prints_the_changed_files(
+    sample_tree: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    script = sample_tree / "b.py"
+
+    main(["strip", str(script), "--no-black", "--no-isort", "--no-backup"])
+
+    assert capsys.readouterr().out.splitlines() == [script.as_posix()]
+    assert "# say hi" not in script.read_text(encoding="utf-8")
+    assert not (sample_tree / "b.py.bak").exists()
+
+
+def test_strip_with_an_empty_pipe_does_nothing(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _pipe(monkeypatch, [])
+
+    assert main(["strip"]) == 0
+    assert capsys.readouterr().out == ""
+
+
+def test_join_then_split_restores_the_files(
+    sample_tree: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    bundle = tmp_path / "bundle.txt"
+    main(["--root", str(sample_tree / "docs"), "join", str(bundle)])
+    restored = tmp_path / "restored"
+
+    main(["split", str(bundle), "--out", str(restored)])
+
+    printed = capsys.readouterr().out.splitlines()
+    assert sorted(Path(line).name for line in printed) == ["copy.txt", "readme.md"]
+    assert (restored / "readme.md").read_text(encoding="utf-8") == "# Readme\n"
+
+
+def test_python_m_crawler_runs_the_command_line(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(sys, "argv", ["crawler", "--version"])
+
+    with pytest.raises(SystemExit) as exit_info:
+        runpy.run_module("crawler", run_name="__main__")
+
+    assert exit_info.value.code == 0
+    assert capsys.readouterr().out.startswith("crawler ")

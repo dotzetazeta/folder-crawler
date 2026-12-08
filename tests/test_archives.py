@@ -3,19 +3,24 @@ from __future__ import annotations
 import gzip
 import io
 import struct
+import sys
 import tarfile
+import time
 import zipfile
 import zlib
 from pathlib import Path
 
 import pytest
 
+import crawler._archives
 from crawler import NO_EXTRACTION_LIMITS
 from crawler import ExtractionLimitError
 from crawler import ExtractionLimits
+from crawler import UnsupportedArchiveError
 from crawler import extract
 from crawler import is_archive_name
 from crawler import iter_archive_members
+from crawler._deflate64 import Deflate64Reader
 
 
 def _zip(path: Path, members: dict[str, bytes]) -> Path:
@@ -217,3 +222,194 @@ def test_extract_unpacks_deflate64(tmp_path: Path) -> None:
     extract(archive, tmp_path / "out")
 
     assert (tmp_path / "out" / "mail.txt").read_bytes() == content
+
+
+# Less common archives and damaged ones: what is read, what is skipped, and why.
+
+
+def _set_flag(path: Path, name: str, flag: int) -> Path:
+    """Set a general purpose flag of member `name`, such as 1 for encrypted."""
+    data = bytearray(path.read_bytes())
+    encoded = name.encode("ascii")
+    for signature, offset in ((b"PK\x03\x04", 6), (b"PK\x01\x02", 8)):
+        start = 0
+        while (found := data.find(signature, start)) != -1:
+            start = found + 4
+            name_at = found + (30 if signature == b"PK\x03\x04" else 46)
+            if data[name_at : name_at + len(encoded)] == encoded:
+                data[found + offset] |= flag
+    path.write_bytes(bytes(data))
+    return path
+
+
+def test_reader_works_as_a_context_manager(tmp_path: Path) -> None:
+    archive = _zip(tmp_path / "a.zip", {"a.txt": b"alpha"})
+
+    for _member, reader in iter_archive_members(archive):
+        assert reader is not None
+        with reader as stream:
+            assert stream.readable()
+            assert stream.read() == b"alpha"
+
+
+def test_unknown_archive_type_is_an_error(tmp_path: Path) -> None:
+    archive = tmp_path / "old.rar"
+    archive.write_bytes(b"Rar!")
+
+    with pytest.raises(UnsupportedArchiveError, match=r"old\.rar"):
+        list(iter_archive_members(archive))
+
+
+def test_name_tells_the_format_of_a_file_with_another_extension(
+    tmp_path: Path,
+) -> None:
+    archive = _zip(tmp_path / "download.bin", {"a.txt": b"alpha"})
+
+    names = [member.name for member, _ in iter_archive_members(archive, name="d.zip")]
+
+    assert names == ["a.txt"]
+
+
+def test_zip_and_tar_directories_are_left_out(tmp_path: Path) -> None:
+    zip_archive = tmp_path / "a.zip"
+    with zipfile.ZipFile(zip_archive, "w") as zip_file:
+        zip_file.writestr("folder/", b"")  # a directory entry
+        zip_file.writestr("folder/a.txt", b"alpha")
+    tar_archive = tmp_path / "a.tar.gz"
+    with tarfile.open(tar_archive, "w:gz") as tar_file:
+        folder = tarfile.TarInfo("folder")
+        folder.type = tarfile.DIRTYPE
+        tar_file.addfile(folder)
+
+    assert list(_read_all(zip_archive)) == ["folder/a.txt"]
+    assert _read_all(tar_archive) == {}
+
+
+def test_tar_links_are_listed_but_not_read(tmp_path: Path) -> None:
+    archive = tmp_path / "links.tar.gz"
+    with tarfile.open(archive, "w:gz") as tar_file:
+        link = tarfile.TarInfo("shortcut")
+        link.type = tarfile.SYMTYPE
+        link.linkname = "target.txt"
+        tar_file.addfile(link)
+
+    found = [
+        (m.name, m.readable, m.reason, r) for m, r in iter_archive_members(archive)
+    ]
+
+    assert found == [("shortcut", False, "link or special file", None)]
+
+
+def test_tar_gz_and_gz_file_objects_are_read(tmp_path: Path) -> None:
+    tar_bytes = _tar_gz(tmp_path / "a.tar.gz", {"a.txt": b"alpha"}).read_bytes()
+    gz_bytes = gzip.compress(b"log line\n")
+
+    tar_members = iter_archive_members(io.BytesIO(tar_bytes), name="a.tar.gz")
+    gz_members = iter_archive_members(io.BytesIO(gz_bytes), name="server.log.gz")
+
+    assert [m.name for m, _ in tar_members] == ["a.txt"]
+    for member, reader in gz_members:
+        assert reader is not None
+        assert (member.name, member.size, reader.read()) == (
+            "server.log",
+            None,
+            b"log line\n",
+        )
+
+
+def test_encrypted_zip_members_are_not_read(tmp_path: Path) -> None:
+    archive = _zip(tmp_path / "secret.zip", {"a.txt": b"alpha"})
+    _set_flag(archive, "a.txt", 0x1)
+
+    found = [(m.reason, r) for m, r in iter_archive_members(archive)]
+
+    assert found == [("encrypted", None)]
+
+
+def test_bzip2_zip_members_are_read(tmp_path: Path) -> None:
+    archive = tmp_path / "bz.zip"
+    with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_BZIP2) as zip_file:
+        zip_file.writestr("a.txt", b"alpha")
+
+    assert _read_all(archive) == {"a.txt": b"alpha"}
+
+
+def test_zip_member_whose_module_is_missing_is_skipped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    archive = tmp_path / "xz.zip"
+    with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_LZMA) as zip_file:
+        zip_file.writestr("a.txt", b"alpha")
+    # A Python built without lzma, as some minimal Linux builds are.
+    monkeypatch.setitem(sys.modules, "lzma", None)
+
+    found = [(m.readable, m.reason) for m, _ in iter_archive_members(archive)]
+
+    assert found[0][0] is False
+    assert "LZMA" in (found[0][1] or "")
+
+
+def test_zip_member_with_an_impossible_date_gets_time_zero(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def overflow(_value: object) -> float:
+        raise OverflowError("date out of range")
+
+    monkeypatch.setattr(time, "mktime", overflow)
+
+    assert crawler._archives._zip_mtime(zipfile.ZipInfo("a.txt")) == 0.0
+
+
+def test_closed_zip_file_cannot_open_a_deflate64_member() -> None:
+    zip_file = zipfile.ZipFile(io.BytesIO(), "w")
+    zip_file.close()
+    info = zipfile.ZipInfo("a.txt")
+    info.compress_type = 9
+
+    with pytest.raises(zipfile.BadZipFile, match="closed"):
+        crawler._archives.open_zip_member(zip_file, info)
+
+
+def _deflate64_parts(tmp_path: Path, content: bytes) -> tuple[bytes, zipfile.ZipInfo]:
+    """Return the bytes of a Deflate64 zip file and the info of its member."""
+    archive = _deflate64_zip(tmp_path / "windows.zip", "big.txt", content)
+    data = archive.read_bytes()
+    with zipfile.ZipFile(io.BytesIO(data)) as zip_file:
+        return data, zip_file.getinfo("big.txt")
+
+
+def test_deflate64_reader_is_a_readable_context_manager(tmp_path: Path) -> None:
+    data, info = _deflate64_parts(tmp_path, b"alpha " * 100)
+
+    with Deflate64Reader(io.BytesIO(data), info) as reader:
+        assert reader.readable()
+        assert reader.read(5) == b"alpha"
+
+
+def test_deflate64_member_cut_off_is_an_error(tmp_path: Path) -> None:
+    data, info = _deflate64_parts(tmp_path, b"alpha " * 1000)
+    cut_off = data[: 30 + len("big.txt") + 10]  # the header and 10 packed bytes
+
+    with pytest.raises(zipfile.BadZipFile, match="data ends early"):
+        Deflate64Reader(io.BytesIO(cut_off), info).read()
+
+
+def test_deflate64_member_with_a_wrong_crc_is_an_error(tmp_path: Path) -> None:
+    data, info = _deflate64_parts(tmp_path, b"alpha " * 100)
+    info.CRC ^= 1
+
+    with pytest.raises(zipfile.BadZipFile, match="bad CRC"):
+        Deflate64Reader(io.BytesIO(data), info).read()
+
+
+@pytest.mark.parametrize(
+    ("damaged", "message"),
+    [(b"PK", "truncated local header"), (b"XY" * 20, "bad local header")],
+)
+def test_deflate64_member_with_a_damaged_header_is_an_error(
+    tmp_path: Path, damaged: bytes, message: str
+) -> None:
+    _data, info = _deflate64_parts(tmp_path, b"alpha")
+
+    with pytest.raises(zipfile.BadZipFile, match=message):
+        Deflate64Reader(io.BytesIO(damaged), info)

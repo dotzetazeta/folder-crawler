@@ -79,3 +79,25 @@ def test_disabled_meter_writes_nothing_but_counts(clock: FakeClock) -> None:
     assert consumed == [0, 1, 2]
     assert meter.completed == 3
     assert stream.getvalue() == ""
+
+
+def test_meter_redraws_at_most_a_few_times_a_second(clock: FakeClock) -> None:
+    stream = io.StringIO()
+
+    with ProgressMeter("Hashing", total=100, stream=stream) as meter:
+        clock.now += 1.0
+        meter.advance(1)
+        drawn = stream.getvalue()
+        meter.advance(1)  # no time has passed: the line is not drawn again
+
+        assert stream.getvalue() == drawn
+
+
+def test_meter_writes_to_standard_error_by_default(
+    clock: FakeClock, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with ProgressMeter("Scanning") as meter:
+        clock.now += 1.0
+        meter.advance(3)
+
+    assert "Scanning: 3 files" in capsys.readouterr().err

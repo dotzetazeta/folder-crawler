@@ -82,3 +82,19 @@ def test_unique_names_accepts_a_missing_directory(tmp_path: Path) -> None:
 
     assert names.reserve("a.txt") == "a.txt"
     assert names.reserve("a.txt") == "a-01.txt"
+
+
+def test_safe_filename_of_only_dots_and_spaces() -> None:
+    assert safe_filename(". .") == "_"
+
+
+def test_unique_names_give_up_after_9999(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("crawler._filenames._MAX_UNIQUE_NUMBER", 2)
+    names = UniqueNames(tmp_path.as_posix())
+    for _ in range(3):
+        names.reserve("mail.pst")  # mail.pst, mail-01.pst, mail-02.pst
+
+    with pytest.raises(FileExistsError, match="No free name left"):
+        names.reserve("mail.pst")

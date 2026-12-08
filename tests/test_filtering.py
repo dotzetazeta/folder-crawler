@@ -85,3 +85,27 @@ def test_ignore_case_applies_to_glob_and_regex() -> None:
     assert FileFilter(glob="old/temp/*", ignore_case=True).matches("D:/old/Temp/a.txt")
     assert FileFilter(glob="*.JPG", ignore_case=True).matches("/p/a.jpg")
     assert FileFilter(regex="/OLD/temp/", ignore_case=True).matches("D:/old/Temp/a")
+
+
+def test_glob_question_mark_and_an_unclosed_bracket() -> None:
+    one_letter = FileFilter(glob="?.txt")
+    bracket = FileFilter(glob="[draft.txt")
+
+    assert one_letter.matches("/docs/a.txt")
+    assert not one_letter.matches("/docs/ab.txt")
+    assert bracket.matches("/docs/[draft.txt")
+
+
+def test_size_and_date_filters_leave_out_a_missing_file(tmp_path: Path) -> None:
+    missing = (tmp_path / "gone.txt").as_posix()
+
+    assert not FileFilter(min_size=1).matches(missing)
+
+
+def test_max_size_and_modified_after(tmp_path: Path) -> None:
+    path = tmp_path / "a.txt"
+    path.write_text("12345", encoding="utf-8")
+
+    assert not FileFilter(max_size=4).matches(path.as_posix())
+    assert not FileFilter(modified_after="2999-01-01").matches(path.as_posix())
+    assert FileFilter(modified_before="2999-01-01").matches(path.as_posix())

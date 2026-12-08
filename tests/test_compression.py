@@ -147,3 +147,50 @@ def test_compress_with_root_rejects_sources_outside_it(
 ) -> None:
     with pytest.raises(ValueError, match="not below"):
         compress([source_dir], tmp_path / "x.zip", root=source_dir / "sub")
+
+
+def test_compress_to_gz_packs_one_file(tmp_path: Path) -> None:
+    log = tmp_path / "server.log"
+    log.write_text("line\n", encoding="utf-8")
+
+    archive = compress([log], tmp_path / "server.log.gz")
+
+    with gzip.open(archive, "rt", encoding="utf-8") as reader:
+        assert reader.read() == "line\n"
+
+
+def test_compress_to_gz_refuses_several_files(tmp_path: Path) -> None:
+    files = [tmp_path / "a.txt", tmp_path / "b.txt"]
+    for path in files:
+        path.write_text("x", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="exactly one file"):
+        compress(files, tmp_path / "both.gz")
+
+
+def test_extract_decompresses_a_gz_file(tmp_path: Path) -> None:
+    archive = tmp_path / "notes.txt.gz"
+    archive.write_bytes(gzip.compress(b"notes"))
+
+    extracted = extract(archive, tmp_path / "notes.txt")
+
+    assert extracted == [(tmp_path / "notes.txt").as_posix()]
+    assert (tmp_path / "notes.txt").read_bytes() == b"notes"
+
+
+def test_compress_gz_needs_a_file(tmp_path: Path) -> None:
+    with pytest.raises(FileNotFoundError, match="Not a file"):
+        compress_gz(tmp_path)
+
+
+def test_decompress_gz_needs_a_target_for_a_name_without_gz(tmp_path: Path) -> None:
+    packed = tmp_path / "notes.bin"
+    packed.write_bytes(gzip.compress(b"notes"))
+
+    with pytest.raises(UnsupportedArchiveError, match="target name"):
+        decompress_gz(packed)
+
+
+def test_compress_names_a_missing_source(tmp_path: Path) -> None:
+    with pytest.raises(FileNotFoundError, match="No such file or directory"):
+        compress([tmp_path / "missing.txt"], tmp_path / "a.zip")

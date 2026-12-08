@@ -1,12 +1,17 @@
 from __future__ import annotations
 
+import logging
+import os
 from pathlib import Path
+
+import pytest
 
 from crawler import DEFAULT_IGNORE_DIRS
 from crawler import ScanOptions
 from crawler import iter_paths
 from crawler._scanning import is_empty_directory
 from crawler._scanning import normalize_path
+from crawler._scanning import to_posix
 
 
 def _relative(paths: list[str], root: Path) -> set[str]:
@@ -75,3 +80,37 @@ def test_is_empty_directory_honors_ignored_entries(tmp_path: Path) -> None:
     assert is_empty_directory(
         tmp_path.as_posix(), ignoring={(tmp_path / "child").as_posix()}
     )
+
+
+def test_scan_skips_a_directory_it_cannot_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    (tmp_path / "locked").mkdir()
+    (tmp_path / "locked/secret.txt").write_text("x", encoding="utf-8")
+    (tmp_path / "open.txt").write_text("x", encoding="utf-8")
+    real_scandir = os.scandir
+
+    def scandir(path: str) -> object:
+        if Path(path).name == "locked":
+            raise PermissionError("access denied")
+        return real_scandir(path)
+
+    monkeypatch.setattr(os, "scandir", scandir)
+    with caplog.at_level(logging.WARNING):
+        found = _relative(list(iter_paths(tmp_path.as_posix())), tmp_path)
+
+    assert found == {"open.txt"}
+    assert "Cannot read directory" in caplog.text
+
+
+def test_is_empty_directory_is_false_for_a_missing_directory(tmp_path: Path) -> None:
+    assert not is_empty_directory((tmp_path / "missing").as_posix())
+
+
+def test_to_posix_turns_windows_separators_into_slashes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Shows what happens on Windows, on any system.
+    monkeypatch.setattr(os, "sep", "\\")
+
+    assert to_posix("C:\\Users\\ali\\a.txt") == "C:/Users/ali/a.txt"

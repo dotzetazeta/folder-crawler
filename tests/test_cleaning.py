@@ -1,6 +1,10 @@
 from __future__ import annotations
 
+import logging
+import os
 from pathlib import Path
+
+import pytest
 
 from crawler import DEFAULT_CACHE_DIR_PATTERNS
 from crawler import DEFAULT_CACHE_FILE_PATTERNS
@@ -42,3 +46,24 @@ def test_build_name_matcher_matches_whole_names() -> None:
 
 def test_build_name_matcher_without_patterns_matches_nothing() -> None:
     assert not build_name_matcher([])("anything")
+
+
+def test_unreadable_directory_is_skipped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    (tmp_path / "locked/__pycache__").mkdir(parents=True)
+    real_scandir = os.scandir
+
+    def scandir(path: str) -> object:
+        if Path(path).name == "locked":
+            raise PermissionError("access denied")
+        return real_scandir(path)
+
+    monkeypatch.setattr(os, "scandir", scandir)
+    with caplog.at_level(logging.WARNING):
+        items = find_cache_items(
+            tmp_path.as_posix(), DEFAULT_CACHE_DIR_PATTERNS, DEFAULT_CACHE_FILE_PATTERNS
+        )
+
+    assert items.directories == []
+    assert "Cannot read directory" in caplog.text
