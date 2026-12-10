@@ -3,7 +3,7 @@
 [![CI](https://github.com/dotzetazeta/folder-crawler/actions/workflows/ci.yml/badge.svg)](https://github.com/dotzetazeta/folder-crawler/actions/workflows/ci.yml)
 [![PyPI version](https://img.shields.io/pypi/v/folder-crawler.svg)](https://pypi.org/project/folder-crawler/)
 [![Python versions](https://img.shields.io/pypi/pyversions/folder-crawler.svg)](https://pypi.org/project/folder-crawler/)
-[![Downloads](https://img.shields.io/pypi/dm/folder-crawler.svg)](https://pypistats.org/packages/folder-crawler?cacheSeconds=86400)
+[![Downloads](https://img.shields.io/pypi/dm/folder-crawler.svg)](https://pypistats.org/packages/folder-crawler)
 [![Codecov](https://codecov.io/gh/dotzetazeta/folder-crawler/branch/master/graph/badge.svg)](https://codecov.io/gh/dotzetazeta/folder-crawler)
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/dotzetazeta/folder-crawler/badge)](https://scorecard.dev/viewer/?uri=github.com/dotzetazeta/folder-crawler)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/dotzetazeta/folder-crawler/blob/master/LICENSE)
