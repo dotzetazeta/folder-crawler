@@ -1,12 +1,12 @@
 # Crawler
 
-[![CI](https://github.com/dotzetazeta/folder-crawler/actions/workflows/ci.yml/badge.svg)](https://github.com/dotzetazeta/folder-crawler/actions/workflows/ci.yml)
-[![PyPI version](https://img.shields.io/pypi/v/folder-crawler.svg)](https://pypi.org/project/folder-crawler/)
-[![Python versions](https://img.shields.io/pypi/pyversions/folder-crawler.svg)](https://pypi.org/project/folder-crawler/)
-[![Downloads](https://img.shields.io/pypi/dm/folder-crawler.svg)](https://pypistats.org/packages/folder-crawler)
-[![Codecov](https://codecov.io/gh/dotzetazeta/folder-crawler/branch/master/graph/badge.svg)](https://codecov.io/gh/dotzetazeta/folder-crawler)
-[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/dotzetazeta/folder-crawler/badge)](https://scorecard.dev/viewer/?uri=github.com/dotzetazeta/folder-crawler)
+[![Version](https://img.shields.io/pypi/v/folder-crawler.svg?maxAge=86400)](https://pypi.org/project/folder-crawler/)
+[![Supported Versions](https://img.shields.io/pypi/pyversions/folder-crawler.svg)](https://pypi.org/project/folder-crawler)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/dotzetazeta/folder-crawler/blob/master/LICENSE)
+[![Downloads](https://static.pepy.tech/badge/folder-crawler/month)](https://pepy.tech/project/folder-crawler)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/dotzetazeta/folder-crawler/badge)](https://scorecard.dev/viewer/?uri=github.com/dotzetazeta/folder-crawler)
+[![Codecov](https://codecov.io/gh/dotzetazeta/folder-crawler/branch/master/graph/badge.svg)](https://codecov.io/gh/dotzetazeta/folder-crawler)
+[![CI](https://github.com/dotzetazeta/folder-crawler/actions/workflows/ci.yml/badge.svg)](https://github.com/dotzetazeta/folder-crawler/actions/workflows/ci.yml)
 
 Fast, low-memory file crawler for local disks. It scans a directory once, then lets you
 search, categorize, deduplicate, move, copy, rename, clean, compress and bundle the
