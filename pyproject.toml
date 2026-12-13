@@ -52,7 +52,7 @@ dev = [
 Homepage = "https://github.com/dotzetazeta/folder-crawler"
 Documentation = "https://github.com/dotzetazeta/folder-crawler#readme"
 Issues = "https://github.com/dotzetazeta/folder-crawler/issues"
-Changelog = "https://github.com/dotzetazeta/folder-crawler/blob/master/CHANGELOG.md"
+Changelog = "https://github.com/dotzetazeta/folder-crawler/blob/main/CHANGELOG.md"
 
 [project.scripts]
 crawler = "crawler._cli:main"
