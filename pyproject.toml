@@ -40,7 +40,6 @@ dev = [
     "pytest-cov",
     "ruff",
     "mypy",
-    "pip-audit",
 ]
 
 [project.urls]
