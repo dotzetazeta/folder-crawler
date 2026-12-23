@@ -1,9 +1,10 @@
-"""File names that are valid on every platform, and lowercase slugs of names.
+"""File names: valid on every platform, unique in a folder, slugs and name cases.
 
 `safe_filename` repairs a name so that Windows, macOS and Linux all accept it.
 `slugify` turns text into lowercase words joined by hyphens, transliterating
 accented Latin letters (including Turkish, German and Nordic ones) to ASCII and
-keeping letters of other scripts as they are.
+keeping letters of other scripts as they are. `UniqueNames` numbers names that are
+taken, and `convert_case` turns names into snake_case, camelCase or PascalCase.
 """
 
 from __future__ import annotations
@@ -12,14 +13,26 @@ import os
 import re
 import unicodedata
 from pathlib import Path
+from typing import Literal
+from typing import get_args
 
 __all__ = [
     "WINDOWS_RESERVED_NAMES",
+    "NameCase",
     "UniqueNames",
+    "convert_case",
     "safe_filename",
     "slugify",
     "split_extension",
 ]
+
+NameCase = Literal["snake", "camel", "pascal"]
+
+_WORD_SEPARATORS = re.compile(r"[_\-\s]+")
+# An acronym followed by a capitalized word, as in "HTTPResponse".
+_ACRONYM_BOUNDARY = re.compile(r"([A-Z]+)([A-Z][a-z])")
+# A lowercase letter or digit followed by an uppercase letter, as in "userId".
+_CAMEL_BOUNDARY = re.compile(r"([a-z0-9])([A-Z])")
 
 WINDOWS_RESERVED_NAMES: frozenset[str] = frozenset(
     {
@@ -179,6 +192,26 @@ def slugify(text: str, *, separator: str = "-") -> str:
     return separator.join(kept)
 
 
+def convert_case(text: str, case: NameCase) -> str:
+    """Return `text` in the `"snake"`, `"camel"` or `"pascal"` case."""
+    if case not in get_args(NameCase):
+        raise ValueError(f"case must be one of {get_args(NameCase)}, got {case!r}")
+
+    leading, _, trailing = _split_edges(text)
+    words = _split_words(text)
+    if not words:
+        return text
+
+    if case == "snake":
+        joined = "_".join(words)
+    else:
+        capitalized = [word.capitalize() for word in words]
+        if case == "camel":
+            capitalized[0] = words[0]
+        joined = "".join(capitalized)
+    return f"{leading}{joined}{trailing}"
+
+
 def _transliterate(text: str) -> str:
     replaced: list[str] = []
     for character in text:
@@ -189,3 +222,21 @@ def _transliterate(text: str) -> str:
         if not unicodedata.combining(character):
             letters.append(character)
     return unicodedata.normalize("NFC", "".join(letters))
+
+
+def _split_words(text: str) -> list[str]:
+    """Return the lowercase words of `text`, ignoring edge underscores."""
+    _, core, _ = _split_edges(text)
+    spaced = _ACRONYM_BOUNDARY.sub(r"\1 \2", core)
+    spaced = _CAMEL_BOUNDARY.sub(r"\1 \2", spaced)
+    return [word.lower() for word in _WORD_SEPARATORS.split(spaced) if word]
+
+
+def _split_edges(text: str) -> tuple[str, str, str]:
+    """Return the leading underscores, the core and the trailing underscores."""
+    core = text.strip("_")
+    if not core:
+        return text, "", ""
+    leading = text[: len(text) - len(text.lstrip("_"))]
+    trailing = text[len(text.rstrip("_")) :]
+    return leading, core, trailing

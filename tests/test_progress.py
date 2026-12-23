@@ -4,7 +4,7 @@ import io
 
 import pytest
 
-from crawler import ProgressMeter
+from crawler.tools import ProgressMeter
 
 
 class FakeClock:

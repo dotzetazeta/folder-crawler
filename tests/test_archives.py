@@ -12,15 +12,17 @@ from pathlib import Path
 
 import pytest
 
-import crawler._archives
-from crawler import NO_EXTRACTION_LIMITS
 from crawler import ExtractionLimitError
-from crawler import ExtractionLimits
+from crawler import IncompleteError
 from crawler import UnsupportedArchiveError
 from crawler import extract
-from crawler import is_archive_name
-from crawler import iter_archive_members
 from crawler._deflate64 import Deflate64Reader
+from crawler._zip_members import member_time
+from crawler._zip_members import open_zip_member
+from crawler.archives import NO_EXTRACTION_LIMITS
+from crawler.archives import ExtractionLimits
+from crawler.archives import is_archive_name
+from crawler.archives import iter_archive_members
 
 
 def _zip(path: Path, members: dict[str, bytes]) -> Path:
@@ -173,12 +175,14 @@ def test_iter_archive_members_skips_unsupported_compression(tmp_path: Path) -> N
     assert found["b.txt"] == (True, None, True)
 
 
-def test_extract_skips_unsupported_compression(tmp_path: Path) -> None:
+def test_extract_reports_unsupported_compression(tmp_path: Path) -> None:
     archive = _zip(tmp_path / "big.zip", {"a.txt": b"first", "b.txt": b"second"})
     _with_method(archive, "a.txt", 98)
 
-    extract(archive, tmp_path / "out")
+    with pytest.raises(IncompleteError) as caught:
+        extract(archive, tmp_path / "out")
 
+    assert "PPMd" in caught.value.failed["a.txt"]
     assert not (tmp_path / "out" / "a.txt").exists()
     assert (tmp_path / "out" / "b.txt").read_bytes() == b"second"
 
@@ -357,7 +361,7 @@ def test_zip_member_with_an_impossible_date_gets_time_zero(
 
     monkeypatch.setattr(time, "mktime", overflow)
 
-    assert crawler._archives._zip_mtime(zipfile.ZipInfo("a.txt")) == 0.0
+    assert member_time(zipfile.ZipInfo("a.txt")) == 0.0
 
 
 def test_closed_zip_file_cannot_open_a_deflate64_member() -> None:
@@ -367,7 +371,7 @@ def test_closed_zip_file_cannot_open_a_deflate64_member() -> None:
     info.compress_type = 9
 
     with pytest.raises(zipfile.BadZipFile, match="closed"):
-        crawler._archives.open_zip_member(zip_file, info)
+        open_zip_member(zip_file, info)
 
 
 def _deflate64_parts(tmp_path: Path, content: bytes) -> tuple[bytes, zipfile.ZipInfo]:

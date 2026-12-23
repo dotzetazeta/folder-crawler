@@ -9,13 +9,15 @@ from pathlib import Path
 import pytest
 
 from conftest import write_files
+from crawler import CrawlerError
+from crawler import DamagedArchiveError
+from crawler import ExtractionLimitError
+from crawler import IncompleteError
 from crawler import UnsafePathError
 from crawler import UnsupportedArchiveError
-from crawler import archive_format
 from crawler import compress
-from crawler import compress_gz
-from crawler import decompress_gz
 from crawler import extract
+from crawler.archives import archive_format
 
 
 @pytest.fixture
@@ -78,16 +80,21 @@ def test_compress_leaves_no_archive_when_interrupted(
     assert sorted(path.name for path in tmp_path.iterdir()) == ["data"]
 
 
-def test_extract_keeps_existing_files_unless_overwriting(
-    source_dir: Path, tmp_path: Path
+@pytest.mark.parametrize("name", ["one.zip", "one.tar.gz", "one.txt.gz"])
+def test_extract_reports_files_that_exist(
+    source_dir: Path, tmp_path: Path, name: str
 ) -> None:
-    archive = compress([source_dir / "one.txt"], tmp_path / "one.zip")
+    archive = compress([source_dir / "one.txt"], tmp_path / name)
     target = tmp_path / "one.txt"
     target.write_text("local", encoding="utf-8")
 
-    assert extract(archive) == []
+    with pytest.raises(IncompleteError, match="exists"):
+        extract(archive)
+    assert extract(archive, if_exists="skip") == []
     assert target.read_text(encoding="utf-8") == "local"
-    assert extract(archive, overwrite=True) == [target.as_posix()]
+    numbered = tmp_path / "one-01.txt"
+    assert extract(archive, if_exists="rename") == [numbered.as_posix()]
+    assert extract(archive, if_exists="overwrite") == [target.as_posix()]
     assert target.read_text(encoding="utf-8") == "one"
 
 
@@ -119,29 +126,6 @@ def test_extract_tar_gz_skips_links(tmp_path: Path) -> None:
     assert not (tmp_path / "out" / "link").exists()
 
 
-def test_compress_gz_round_trip(tmp_path: Path) -> None:
-    source = tmp_path / "log.txt"
-    source.write_bytes(b"line\n")
-
-    compressed = compress_gz(source)
-    source.unlink()
-    restored = decompress_gz(compressed)
-
-    assert compressed == f"{source.as_posix()}.gz"
-    assert restored == source.as_posix()
-    assert source.read_bytes() == b"line\n"
-    assert gzip.decompress(Path(compressed).read_bytes()) == b"line\n"
-
-
-def test_compress_gz_archive_holds_exactly_one_file(
-    source_dir: Path, tmp_path: Path
-) -> None:
-    sources = [source_dir / "one.txt", source_dir / "sub" / "two.txt"]
-
-    with pytest.raises(ValueError, match="exactly one"):
-        compress(sources, tmp_path / "both.gz")
-
-
 def test_compress_with_root_rejects_sources_outside_it(
     source_dir: Path, tmp_path: Path
 ) -> None:
@@ -164,7 +148,7 @@ def test_compress_to_gz_refuses_several_files(tmp_path: Path) -> None:
     for path in files:
         path.write_text("x", encoding="utf-8")
 
-    with pytest.raises(ValueError, match="exactly one file"):
+    with pytest.raises(ValueError, match="holds one file, not 2"):
         compress(files, tmp_path / "both.gz")
 
 
@@ -172,25 +156,135 @@ def test_extract_decompresses_a_gz_file(tmp_path: Path) -> None:
     archive = tmp_path / "notes.txt.gz"
     archive.write_bytes(gzip.compress(b"notes"))
 
-    extracted = extract(archive, tmp_path / "notes.txt")
+    extracted = extract(archive, tmp_path / "out")
 
-    assert extracted == [(tmp_path / "notes.txt").as_posix()]
-    assert (tmp_path / "notes.txt").read_bytes() == b"notes"
-
-
-def test_compress_gz_needs_a_file(tmp_path: Path) -> None:
-    with pytest.raises(FileNotFoundError, match="Not a file"):
-        compress_gz(tmp_path)
-
-
-def test_decompress_gz_needs_a_target_for_a_name_without_gz(tmp_path: Path) -> None:
-    packed = tmp_path / "notes.bin"
-    packed.write_bytes(gzip.compress(b"notes"))
-
-    with pytest.raises(UnsupportedArchiveError, match="target name"):
-        decompress_gz(packed)
+    assert extracted == [(tmp_path / "out" / "notes.txt").as_posix()]
+    assert (tmp_path / "out" / "notes.txt").read_bytes() == b"notes"
 
 
 def test_compress_names_a_missing_source(tmp_path: Path) -> None:
     with pytest.raises(FileNotFoundError, match="No such file or directory"):
         compress([tmp_path / "missing.txt"], tmp_path / "a.zip")
+
+
+def test_an_existing_archive_can_get_another_name(
+    source_dir: Path, tmp_path: Path
+) -> None:
+    write_files(tmp_path, {"data.zip": "old"})
+
+    archive = compress([source_dir], tmp_path / "data.zip", if_exists="rename")
+
+    assert Path(archive).name == "data-01.zip"
+
+
+def test_two_files_with_one_name_are_refused(tmp_path: Path) -> None:
+    write_files(tmp_path, {"a/x.txt": "1", "b/x.txt": "2"})
+    files = [tmp_path / "a/x.txt", tmp_path / "b/x.txt"]
+
+    with pytest.raises(ValueError, match="pass a root"):
+        compress(files, tmp_path / "x.zip")
+    archive = compress(files, tmp_path / "x.zip", root=tmp_path)
+
+    with zipfile.ZipFile(archive) as zip_file:
+        assert zip_file.namelist() == ["a/x.txt", "b/x.txt"]
+
+
+def test_an_archive_without_files_is_an_error(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="No files"):
+        compress([], tmp_path / "x.zip")
+
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_compress_dry_run_writes_nothing(source_dir: Path, tmp_path: Path) -> None:
+    archive = compress([source_dir], tmp_path / "x.zip", dry_run=True)
+
+    assert archive == (tmp_path / "x.zip").as_posix()
+    assert not Path(archive).exists()
+
+
+@pytest.mark.parametrize("name", ["data.zip", "data.tar.gz"])
+def test_remove_originals_after_the_check(
+    source_dir: Path, tmp_path: Path, name: str
+) -> None:
+    archive = compress([source_dir], tmp_path / name, remove_originals=True)
+
+    assert not source_dir.exists()
+    assert len(extract(archive, tmp_path / "out")) == 3
+
+
+def test_remove_original_of_a_gz_file(tmp_path: Path) -> None:
+    write_files(tmp_path, {"server.log": "line"})
+
+    # The name in a .gz file follows the archive, not the packed file.
+    compress([tmp_path / "server.log"], tmp_path / "old.gz", remove_originals=True)
+
+    assert [path.name for path in tmp_path.iterdir()] == ["old.gz"]
+
+
+def test_an_original_that_changed_meanwhile_stays(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write_files(tmp_path, {"a.log": "1", "b.log": "1"})
+    write = zipfile.ZipFile.write
+
+    def write_then_change(self: zipfile.ZipFile, path: str, name: str) -> None:
+        write(self, path, name)
+        if name == "a.log":
+            Path(path).write_text("1 and more", encoding="utf-8")
+
+    monkeypatch.setattr(zipfile.ZipFile, "write", write_then_change)
+    files = [tmp_path / "a.log", tmp_path / "b.log"]
+
+    with pytest.raises(IncompleteError, match="not the same") as caught:
+        compress(files, tmp_path / "logs.zip", remove_originals=True)
+
+    assert list(caught.value.failed) == [files[0].as_posix()]
+    assert files[0].read_text(encoding="utf-8") == "1 and more"
+    assert not files[1].exists()
+
+
+@pytest.mark.parametrize("name", ["data.zip", "data.tar.gz"])
+def test_extract_single_members(source_dir: Path, tmp_path: Path, name: str) -> None:
+    archive = compress([source_dir], tmp_path / name)
+
+    found = extract(archive, tmp_path / "out", members="data/one.txt")
+
+    assert found == [(tmp_path / "out/data/one.txt").as_posix()]
+    with pytest.raises(IncompleteError) as caught:
+        extract(archive, tmp_path / "out", members=["data/three.txt"])
+    assert caught.value.failed == {"data/three.txt": "not in the archive"}
+
+
+def test_extract_one_member_of_a_gz_file(tmp_path: Path) -> None:
+    (tmp_path / "a.txt.gz").write_bytes(gzip.compress(b"a"))
+
+    with pytest.raises(IncompleteError, match="not in the archive"):
+        extract(tmp_path / "a.txt.gz", members=["b.txt"])
+
+
+def test_extract_max_size_and_limits(tmp_path: Path) -> None:
+    write_files(tmp_path, {"zeros.txt": "0" * 3_000_000})
+    archive = compress([tmp_path / "zeros.txt"], tmp_path / "zeros.zip")
+
+    with pytest.raises(ExtractionLimitError):
+        extract(archive, tmp_path / "a", max_size="1 MB", limits=False)
+    extract(archive, tmp_path / "b", limits=False)
+
+    assert not (tmp_path / "a/zeros.txt").exists()
+    assert (tmp_path / "b/zeros.txt").stat().st_size == 3_000_000
+
+
+@pytest.mark.parametrize("name", ["data.zip", "data.tar.gz", "one.txt.gz"])
+def test_a_damaged_archive_is_an_error_of_the_package(
+    source_dir: Path, tmp_path: Path, name: str
+) -> None:
+    archive = tmp_path / name
+    source = source_dir / "one.txt" if name == "one.txt.gz" else source_dir
+    compress([source], archive)
+    archive.write_bytes(archive.read_bytes()[:-20])
+
+    with pytest.raises(DamagedArchiveError, match=name) as caught:
+        extract(archive, tmp_path / "out")
+
+    assert isinstance(caught.value, CrawlerError)

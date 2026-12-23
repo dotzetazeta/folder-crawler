@@ -2,7 +2,7 @@
 
 Windows Explorer packs large zip files with Deflate64 (compression method 9),
 which Python's `zipfile` cannot unpack. With the optional `inflate64` package
-installed (`pip install crawler[deflate64]`), such members are read here: the
+installed (`pip install folder-crawler[deflate64]`), such members are read here: the
 compressed bytes are taken from the archive as they are and inflated as a
 stream, and the CRC of the result is checked at the end.
 """

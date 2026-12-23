@@ -9,8 +9,8 @@ from pathlib import Path
 import pytest
 
 from conftest import write_files
-from crawler import ScanOptions
-from crawler import TreeRenderer
+from crawler._scanning import ScanOptions
+from crawler._tree import TreeRenderer
 
 
 def test_tree_lists_directories_before_files(tmp_path: Path) -> None:

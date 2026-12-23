@@ -38,7 +38,7 @@ class TreeRenderer:
     sort_order: SortOrder = "asc"
 
     def render(self) -> list[str]:
-        """Return the tree as a list of lines, starting with the root name."""
+        """Return the lines of the tree, starting with the name of the root."""
         lines = [f"{Path(self.root).name or self.root}/"]
         self._walk(self.root, prefix="", depth=1, lines=lines)
         return lines

@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import json
+import subprocess
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -42,3 +45,57 @@ def sample_tree(tmp_path: Path) -> Path:
     for relative_dir in SAMPLE_EMPTY_DIRS:
         (root / relative_dir).mkdir(parents=True)
     return root
+
+
+@pytest.fixture(autouse=True)
+def journal(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path]:
+    """Keep the journal of `crawler undo` away from the one of the user."""
+    path = tmp_path_factory.mktemp("state") / "changes.json"
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr("crawler._cli.journal.journal_path", lambda: path)
+        yield path
+
+
+def names_in(directory: Path) -> list[str]:
+    """Return the relative paths of the files below `directory`, sorted."""
+    found: list[str] = []
+    for path in directory.glob("**/*"):
+        if path.is_file():
+            found.append(path.relative_to(directory).as_posix())
+    return sorted(found)
+
+
+class FakeExifTool:
+    """Answers like ExifTool, from a table of file name to properties.
+
+    ExifTool is not on every machine that runs the tests. `runs` holds the lines that
+    each process got on standard input.
+    """
+
+    def __init__(self) -> None:
+        self.table: dict[str, dict[str, object]] = {}
+        self.runs: list[list[str]] = []
+        self.status = 0
+
+    def run(
+        self, _command: list[str], *, input: bytes, **_options: object
+    ) -> subprocess.CompletedProcess[bytes]:
+        lines = input.decode().split("\n")
+        self.runs.append(lines)
+        if self.status > 1:
+            return subprocess.CompletedProcess([], self.status, b"", b"no perl")
+        records: list[dict[str, object]] = []
+        for line in lines:
+            if not line.startswith("-"):
+                properties = self.table.get(Path(line).name, {})
+                records.append({"SourceFile": line, **properties})
+        return subprocess.CompletedProcess([], 0, json.dumps(records).encode(), b"")
+
+
+@pytest.fixture
+def exiftool(monkeypatch: pytest.MonkeyPatch) -> FakeExifTool:
+    """Replace ExifTool with a stand-in."""
+    fake = FakeExifTool()
+    monkeypatch.setattr("crawler._properties.shutil.which", lambda _name: "exiftool")
+    monkeypatch.setattr("crawler._properties.subprocess.run", fake.run)
+    return fake

@@ -18,45 +18,34 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import IO
+from typing import Literal
 from typing import Protocol
 
-from crawler._deflate64 import ZIP_DEFLATE64
-from crawler._deflate64 import Deflate64Reader
-from crawler._deflate64 import has_deflate64
 from crawler._exceptions import ExtractionLimitError
 from crawler._exceptions import UnsupportedArchiveError
+from crawler._zip_members import member_time
+from crawler._zip_members import open_zip_member
+from crawler._zip_members import unreadable_reason
 
 __all__ = [
     "DEFAULT_EXTRACTION_LIMITS",
     "NO_EXTRACTION_LIMITS",
+    "ArchiveFormat",
     "ArchiveMember",
+    "BinaryReader",
     "ExtractionBudget",
     "ExtractionLimits",
     "LimitedReader",
+    "archive_format",
     "is_archive_name",
     "iter_archive_members",
 ]
 
+ArchiveFormat = Literal["zip", "tar.gz", "gz"]
 PathLike = str | os.PathLike[str]
 
 _MIB = 1024 * 1024
 _GIB = 1024 * _MIB
-
-_ZIP_ENCRYPTED_FLAG = 0x1
-_ZIP_METHODS_WITHOUT_MODULE = frozenset({zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED})
-# Methods Python can unpack when the module is there: bzip2, LZMA, Zstandard.
-_ZIP_METHOD_MODULES: dict[int, str] = {12: "bz2", 14: "lzma", 93: "compression.zstd"}
-_ZIP_METHOD_NAMES: dict[int, str] = {
-    1: "Shrink",
-    6: "Implode",
-    9: "Deflate64",
-    12: "bzip2",
-    14: "LZMA",
-    93: "Zstandard",
-    95: "XZ",
-    98: "PPMd",
-    99: "AES encryption",
-}
 
 
 @dataclass(frozen=True)
@@ -105,9 +94,13 @@ class ArchiveMember:
 class BinaryReader(Protocol):
     """A binary stream that can be read and closed."""
 
-    def read(self, size: int = -1, /) -> bytes: ...
+    def read(self, size: int = -1, /) -> bytes:
+        """Return up to `size` bytes, or all that remain for -1."""
+        ...
 
-    def close(self) -> None: ...
+    def close(self) -> None:
+        """Release the stream."""
+        ...
 
 
 class ExtractionBudget:
@@ -174,6 +167,7 @@ class LimitedReader:
         self.bytes_read = 0
 
     def read(self, size: int = -1) -> bytes:
+        """Return up to `size` bytes, or all that remain for -1."""
         data = self._reader.read(size)
         count = len(data)
         if count:
@@ -188,9 +182,11 @@ class LimitedReader:
         return data
 
     def readable(self) -> bool:
+        """Return true, as for every stream that can be read."""
         return True
 
     def close(self) -> None:
+        """Close the stream of this member."""
         self._reader.close()
 
     def __enter__(self) -> LimitedReader:
@@ -198,6 +194,22 @@ class LimitedReader:
 
     def __exit__(self, *exc_info: object) -> None:
         self.close()
+
+
+def archive_format(path: PathLike) -> ArchiveFormat:
+    """Return the archive format that the file name of `path` asks for.
+
+    Raise `UnsupportedArchiveError` for names that do not end with `.zip`,
+    `.tar.gz`, `.tgz` or `.gz`.
+    """
+    name = Path(path).name.lower()
+    if name.endswith(".zip"):
+        return "zip"
+    if name.endswith((".tar.gz", ".tgz")):
+        return "tar.gz"
+    if name.endswith(".gz"):
+        return "gz"
+    raise UnsupportedArchiveError(f"Unsupported archive name: {Path(path).name!r}")
 
 
 def is_archive_name(name: str) -> bool:
@@ -263,11 +275,11 @@ def _iter_zip(
             if info.is_dir():
                 continue
             budget.add_member()
-            reason = _zip_unreadable_reason(info)
+            reason = unreadable_reason(info)
             member = ArchiveMember(
                 name=info.filename,
                 size=info.file_size,
-                mtime=_zip_mtime(info),
+                mtime=member_time(info),
                 compressed_size=info.compress_size,
                 readable=reason is None,
                 reason=reason,
@@ -341,55 +353,6 @@ def _iter_gz(
             member_name=member.name,
             compressed_size=compressed_size,
         )
-
-
-def _zip_unreadable_reason(info: zipfile.ZipInfo) -> str | None:
-    """Return why a zip member cannot be read, or `None` if it can.
-
-    Encrypted members cannot be read without a password, and members packed
-    with a method Python's zipfile does not support (PPMd, Implode, ...) or
-    whose module is missing cannot be unpacked at all. Deflate64, which
-    Windows uses for large zip files, needs the optional `inflate64` package.
-    """
-    if info.flag_bits & _ZIP_ENCRYPTED_FLAG:
-        return "encrypted"
-    method = info.compress_type
-    if method in _ZIP_METHODS_WITHOUT_MODULE:
-        return None
-    if method == ZIP_DEFLATE64 and has_deflate64():
-        return None
-    module = _ZIP_METHOD_MODULES.get(method)
-    if module is not None and _has_module(module):
-        return None
-    name = _ZIP_METHOD_NAMES.get(method, f"method {method}")
-    return f"compression {name} is not supported; unpack it with 7-Zip"
-
-
-def open_zip_member(
-    zip_file: zipfile.ZipFile, info: zipfile.ZipInfo
-) -> IO[bytes] | Deflate64Reader:
-    """Open a member of a zip file, also one packed with Deflate64."""
-    if info.compress_type != ZIP_DEFLATE64:
-        return zip_file.open(info)
-    stream = zip_file.fp
-    if stream is None:
-        raise zipfile.BadZipFile("the zip file is closed")
-    return Deflate64Reader(stream, info)
-
-
-def _has_module(name: str) -> bool:
-    try:
-        __import__(name)
-    except ImportError:
-        return False
-    return True
-
-
-def _zip_mtime(info: zipfile.ZipInfo) -> float:
-    try:
-        return time.mktime((*info.date_time, 0, 0, -1))
-    except (OverflowError, ValueError):
-        return 0.0
 
 
 def _check_ratio(

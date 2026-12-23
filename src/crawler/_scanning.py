@@ -23,6 +23,7 @@ __all__ = [
     "normalize_path",
     "to_posix",
     "walk_entries",
+    "walk_paths",
 ]
 
 logger = logging.getLogger(__name__)
@@ -36,7 +37,8 @@ class ScanOptions:
     directories are included. `ignore_dirs` holds directory names that are never
     entered (`DEFAULT_IGNORE_DIRS` is a ready-made list). Symlinked directories
     are skipped unless `follow_symlinks` is true. `skip_protected` keeps the
-    traversal out of version control data and Python environments.
+    traversal out of version control data and Python environments. The public API takes
+    these settings as plain keywords.
     """
 
     recursive: bool = True
@@ -45,8 +47,11 @@ class ScanOptions:
     skip_protected: bool = False
 
     def __post_init__(self) -> None:
+        names = self.ignore_dirs
+        if isinstance(names, str):
+            names = [names]
         # A frozen dataclass can only normalize a field through object.__setattr__.
-        object.__setattr__(self, "ignore_dirs", frozenset(self.ignore_dirs))
+        object.__setattr__(self, "ignore_dirs", frozenset(names))
 
 
 def to_posix(path: str) -> str:
@@ -92,12 +97,31 @@ def walk_entries(
 
 
 def iter_paths(
+    start: str | os.PathLike[str],
+    *,
+    recursive: bool = True,
+    ignore_dirs: str | Collection[str] = (),
+    follow_symlinks: bool = False,
+    include_dirs: bool = False,
+) -> Iterator[str]:
+    """Yield the files below `start` one at a time, as posix-style paths.
+
+    Nothing is collected or sorted, so this works for trees of any size.
+    `ignore_dirs` holds names of directories that are not entered. With
+    `include_dirs`, directories are yielded as well.
+    """
+    options = ScanOptions(
+        recursive=recursive,
+        ignore_dirs=ignore_dirs,
+        follow_symlinks=follow_symlinks,
+    )
+    yield from walk_paths(normalize_path(start), options, include_dirs=include_dirs)
+
+
+def walk_paths(
     start: str, options: ScanOptions | None = None, *, include_dirs: bool = False
 ) -> Iterator[str]:
-    """Yield the posix-style paths of the files below `start`.
-
-    With `include_dirs`, directories are yielded as well.
-    """
+    """Yield the paths below `start` that `options` let through."""
     for entry, is_directory in walk_entries(start, options):
         if include_dirs or not is_directory:
             yield to_posix(entry.path)

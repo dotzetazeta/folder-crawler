@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from crawler import sort_paths
+from crawler._sorting import sort_paths
 
 
 def test_sort_by_name_ignores_case() -> None:
