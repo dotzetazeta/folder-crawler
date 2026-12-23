@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
-## [2.0.0] - Unreleased
+## [2.0.0] - 2026-12-23
 
 One object, `Crawler`, with plain options instead of helper objects, and errors that name each
 file that failed. Names from version 1 are gone; the tables below say what to write instead.
