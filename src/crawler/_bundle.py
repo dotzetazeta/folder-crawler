@@ -99,12 +99,7 @@ def iter_bundled_files(
 
             end = _END_PATTERN.match(text)
             if end is None:
-<<<<<<< HEAD
                 body.append(_restore_line(line, is_converted=is_converted))
-=======
-                is_escaped = _ESCAPED_MARKER.match(line) is not None
-                body.append(line[1:] if is_escaped else line)
->>>>>>> origin/main
                 continue
             if end.group(1) != current_path:
                 raise BundleFormatError(f"Marker mismatch for {current_path!r}")
