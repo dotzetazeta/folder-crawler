@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Iterable
+from collections.abc import Sequence
 from dataclasses import asdict
 from dataclasses import dataclass
 from dataclasses import field
@@ -16,7 +17,7 @@ __all__ = ["Summary", "Tally", "summarize"]
 
 NO_EXTENSION = "<no ext>"
 
-JsonValue = str | int | dict[str, dict[str, int]]
+JsonValue = str | int | list[str] | dict[str, dict[str, int]]
 
 
 @dataclass
@@ -34,7 +35,7 @@ class Summary:
     The breakdowns are ordered from the largest total size to the smallest.
     """
 
-    root: str
+    roots: list[str]
     file_count: int = 0
     total_size: int = 0
     by_extension: dict[str, Tally] = field(default_factory=dict)
@@ -53,10 +54,10 @@ class Summary:
 
 
 def summarize(
-    root: str, paths: Iterable[str], *, show_progress: bool = False
+    roots: Sequence[str], paths: Iterable[str], *, show_progress: bool = False
 ) -> Summary:
     """Return the summary of the files in `paths`, skipping unreadable files."""
-    summary = Summary(root=root)
+    summary = Summary(roots=list(roots))
     with ProgressMeter("Reading sizes", enabled=show_progress) as meter:
         for path in meter.track(paths):
             try:

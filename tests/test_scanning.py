@@ -7,11 +7,12 @@ from pathlib import Path
 import pytest
 
 from crawler import DEFAULT_IGNORE_DIRS
-from crawler import ScanOptions
-from crawler import iter_paths
+from crawler._scanning import ScanOptions
 from crawler._scanning import is_empty_directory
 from crawler._scanning import normalize_path
 from crawler._scanning import to_posix
+from crawler._scanning import walk_paths
+from crawler.tools import iter_paths
 
 
 def _relative(paths: list[str], root: Path) -> set[str]:
@@ -29,28 +30,26 @@ def test_iter_paths_finds_every_file_by_default(sample_tree: Path) -> None:
 
 
 def test_iter_paths_skips_ignored_directories(sample_tree: Path) -> None:
-    options = ScanOptions(ignore_dirs=DEFAULT_IGNORE_DIRS)
+    paths = iter_paths(sample_tree, ignore_dirs=DEFAULT_IGNORE_DIRS)
 
-    found = _relative(list(iter_paths(sample_tree.as_posix(), options)), sample_tree)
+    found = _relative(list(paths), sample_tree)
 
     assert "node_modules/lib.js" not in found
     assert ".venv/pyvenv.cfg" not in found
     assert "a.txt" in found
 
 
-def test_iter_paths_skips_protected_directories_on_request(sample_tree: Path) -> None:
+def test_walk_paths_skips_protected_directories_on_request(sample_tree: Path) -> None:
     options = ScanOptions(skip_protected=True)
 
-    found = _relative(list(iter_paths(sample_tree.as_posix(), options)), sample_tree)
+    found = _relative(list(walk_paths(sample_tree.as_posix(), options)), sample_tree)
 
     assert not any(path.startswith((".venv/", ".git/")) for path in found)
     assert "node_modules/lib.js" in found
 
 
 def test_iter_paths_stays_at_top_level_when_not_recursive(sample_tree: Path) -> None:
-    options = ScanOptions(recursive=False)
-
-    found = _relative(list(iter_paths(sample_tree.as_posix(), options)), sample_tree)
+    found = _relative(list(iter_paths(sample_tree, recursive=False)), sample_tree)
 
     assert found == {"a.txt", "b.py", ".hidden"}
 

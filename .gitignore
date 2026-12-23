@@ -221,3 +221,6 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Tasks that measure how easy the package is to use; only for the usability check.
+usability/

@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from crawler import ProtectedPaths
-from crawler import is_environment_dir
+from crawler._protection import ProtectedPaths
+from crawler._protection import is_environment_dir
 
 
 def test_is_environment_dir_detects_pyvenv_cfg(sample_tree: Path) -> None:

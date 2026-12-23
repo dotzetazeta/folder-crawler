@@ -1,169 +1,80 @@
-"""Crawler: fast directory scanning and file manipulation for local disks.
+"""Find, sort, clean, compare and pack the files of a folder.
 
-Library use::
+Everything starts with a `Crawler`::
 
-    from crawler import Crawler, FileFilter
+    from crawler import Crawler
 
-    crawler = Crawler("~/Downloads")
-    crawler.scan()
-    images = crawler.find(FileFilter(category="images"))
-    groups = crawler.find_duplicates()
+    crawler = Crawler("downloads")
+    photos = crawler.find(category="images", min_size="1 MB")
+    crawler.move(photos, "photos", if_exists="rename")
 
-Command line use::
+`compress` and `extract` work without one. Helpers for other programs are in
+`crawler.archives`, `crawler.names`, `crawler.python` and `crawler.tools`.
 
-    python -m crawler --root ~/Downloads stats
-    crawler --root ~/Downloads find --category images
+On the command line, `crawler -h` lists the commands.
 """
 
 from __future__ import annotations
 
 import logging
 
-from crawler._archives import DEFAULT_EXTRACTION_LIMITS
-from crawler._archives import NO_EXTRACTION_LIMITS
-from crawler._archives import ArchiveMember
-from crawler._archives import ExtractionBudget
-from crawler._archives import ExtractionLimits
-from crawler._archives import LimitedReader
-from crawler._archives import is_archive_name
-from crawler._archives import iter_archive_members
-from crawler._atomic import atomic_path
-from crawler._bundle import iter_bundled_files
-from crawler._bundle import join_files
-from crawler._bundle import split_bundle
-from crawler._categories import CATEGORIES
-from crawler._categories import FILE_CATEGORIES
-from crawler._categories import categorize
-from crawler._cleaning import CacheItems
-from crawler._cleaning import find_cache_items
-from crawler._compression import ArchiveFormat
-from crawler._compression import archive_format
+from crawler._archive_search import ArchivedFile
+from crawler._comparison import Comparison
 from crawler._compression import compress
-from crawler._compression import compress_gz
-from crawler._compression import compress_tar_gz
-from crawler._compression import compress_zip
-from crawler._compression import decompress_gz
 from crawler._compression import extract
-from crawler._compression import extract_tar_gz
-from crawler._compression import extract_zip
-from crawler._core import DEFAULT_BUNDLE_EXTRA_FILES
-from crawler._core import Crawler
-from crawler._defaults import DEFAULT_CACHE_DIR_PATTERNS
-from crawler._defaults import DEFAULT_CACHE_FILE_PATTERNS
+from crawler._crawler import Crawler
 from crawler._defaults import DEFAULT_IGNORE_DIRS
-from crawler._defaults import ENVIRONMENT_MARKERS
-from crawler._defaults import PROTECTED_DIR_NAMES
-from crawler._duplicates import HEAD_HASH_BYTES
-from crawler._duplicates import DuplicateBy
 from crawler._duplicates import DuplicateGroup
-from crawler._duplicates import KeepWhich
-from crawler._duplicates import find_duplicate_groups
-from crawler._duplicates import hash_file
 from crawler._exceptions import BundleFormatError
 from crawler._exceptions import CrawlerError
+from crawler._exceptions import DamagedArchiveError
+from crawler._exceptions import ExifToolError
 from crawler._exceptions import ExtractionLimitError
+from crawler._exceptions import IncompleteError
+from crawler._exceptions import MissingPackageError
 from crawler._exceptions import UnsafePathError
 from crawler._exceptions import UnsupportedArchiveError
-from crawler._filenames import WINDOWS_RESERVED_NAMES
-from crawler._filenames import UniqueNames
-from crawler._filenames import safe_filename
-from crawler._filenames import slugify
-from crawler._filenames import split_extension
-from crawler._filtering import FileFilter
-from crawler._formatting import human_size
-from crawler._naming import NameCase
-from crawler._naming import camel_to_snake
-from crawler._naming import convert_case
-from crawler._naming import snake_to_camel
-from crawler._progress import ProgressMeter
-from crawler._protection import ProtectedPaths
-from crawler._protection import is_environment_dir
-from crawler._python_source import StripOptions
-from crawler._python_source import strip_source
-from crawler._scanning import ScanOptions
-from crawler._scanning import iter_paths
-from crawler._scanning import normalize_path
-from crawler._sorting import SortBy
-from crawler._sorting import SortOrder
-from crawler._sorting import sort_paths
+from crawler._file_info import FileInfo
+from crawler._properties import read_properties
 from crawler._summary import Summary
-from crawler._summary import Tally
-from crawler._tree import TreeRenderer
 from crawler._version import __version__
+
+# maildepot 1.1 imports these names from here. New code finds them in the module named.
+from crawler.archives import DEFAULT_EXTRACTION_LIMITS as DEFAULT_EXTRACTION_LIMITS
+from crawler.archives import ExtractionLimits as ExtractionLimits
+from crawler.archives import is_archive_name as is_archive_name
+from crawler.archives import iter_archive_members as iter_archive_members
+from crawler.names import UniqueNames as UniqueNames
+from crawler.names import safe_filename as safe_filename
+from crawler.tools import HEAD_HASH_BYTES as HEAD_HASH_BYTES
+from crawler.tools import ProgressMeter as ProgressMeter
+from crawler.tools import atomic_path as atomic_path
+from crawler.tools import human_size as human_size
+from crawler.tools import iter_paths as iter_paths
+from crawler.tools import normalize_path as normalize_path
 
 # A library stays silent unless the application configures logging.
 logging.getLogger(__name__).addHandler(logging.NullHandler())
 
 __all__ = [
-    "CATEGORIES",
-    "DEFAULT_BUNDLE_EXTRA_FILES",
-    "DEFAULT_CACHE_DIR_PATTERNS",
-    "DEFAULT_CACHE_FILE_PATTERNS",
-    "DEFAULT_EXTRACTION_LIMITS",
     "DEFAULT_IGNORE_DIRS",
-    "ENVIRONMENT_MARKERS",
-    "FILE_CATEGORIES",
-    "HEAD_HASH_BYTES",
-    "NO_EXTRACTION_LIMITS",
-    "PROTECTED_DIR_NAMES",
-    "WINDOWS_RESERVED_NAMES",
-    "ArchiveFormat",
-    "ArchiveMember",
+    "ArchivedFile",
     "BundleFormatError",
-    "CacheItems",
+    "Comparison",
     "Crawler",
     "CrawlerError",
-    "DuplicateBy",
+    "DamagedArchiveError",
     "DuplicateGroup",
-    "ExtractionBudget",
+    "ExifToolError",
     "ExtractionLimitError",
-    "ExtractionLimits",
-    "FileFilter",
-    "KeepWhich",
-    "LimitedReader",
-    "NameCase",
-    "ProgressMeter",
-    "ProtectedPaths",
-    "ScanOptions",
-    "SortBy",
-    "SortOrder",
-    "StripOptions",
+    "FileInfo",
+    "IncompleteError",
+    "MissingPackageError",
     "Summary",
-    "Tally",
-    "TreeRenderer",
-    "UniqueNames",
     "UnsafePathError",
     "UnsupportedArchiveError",
     "__version__",
-    "archive_format",
-    "atomic_path",
-    "camel_to_snake",
-    "categorize",
     "compress",
-    "compress_gz",
-    "compress_tar_gz",
-    "compress_zip",
-    "convert_case",
-    "decompress_gz",
     "extract",
-    "extract_tar_gz",
-    "extract_zip",
-    "find_cache_items",
-    "find_duplicate_groups",
-    "hash_file",
-    "human_size",
-    "is_archive_name",
-    "is_environment_dir",
-    "iter_archive_members",
-    "iter_bundled_files",
-    "iter_paths",
-    "join_files",
-    "normalize_path",
-    "safe_filename",
-    "slugify",
-    "snake_to_camel",
-    "sort_paths",
-    "split_bundle",
-    "split_extension",
-    "strip_source",
+    "read_properties",
 ]

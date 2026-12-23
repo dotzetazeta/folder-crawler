@@ -4,10 +4,11 @@ from pathlib import Path
 
 import pytest
 
-from crawler import UniqueNames
-from crawler import safe_filename
-from crawler import slugify
-from crawler import split_extension
+from crawler.names import UniqueNames
+from crawler.names import convert_case
+from crawler.names import safe_filename
+from crawler.names import slugify
+from crawler.names import split_extension
 
 
 @pytest.mark.parametrize(
@@ -91,10 +92,57 @@ def test_safe_filename_of_only_dots_and_spaces() -> None:
 def test_unique_names_give_up_after_9999(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("crawler._filenames._MAX_UNIQUE_NUMBER", 2)
+    monkeypatch.setattr("crawler.names._MAX_UNIQUE_NUMBER", 2)
     names = UniqueNames(tmp_path.as_posix())
     for _ in range(3):
         names.reserve("mail.pst")  # mail.pst, mail-01.pst, mail-02.pst
 
     with pytest.raises(FileExistsError, match="No free name left"):
         names.reserve("mail.pst")
+
+
+@pytest.mark.parametrize(
+    ("camel", "snake"),
+    [
+        ("userId", "user_id"),
+        ("HTTPResponseCode", "http_response_code"),
+        ("getHTTP2Url", "get_http2_url"),
+        ("version2Name", "version2_name"),
+        ("_privateValue", "_private_value"),
+        ("__init__", "__init__"),
+        ("already_snake", "already_snake"),
+        ("", ""),
+    ],
+)
+def test_camel_to_snake(camel: str, snake: str) -> None:
+    assert convert_case(camel, "snake") == snake
+
+
+@pytest.mark.parametrize(
+    ("snake", "camel"),
+    [
+        ("user_id", "userId"),
+        ("http_response_code", "httpResponseCode"),
+        ("_private_name", "_privateName"),
+        ("my file-name", "myFileName"),
+        ("alreadyCamel", "alreadyCamel"),
+        ("___", "___"),
+    ],
+)
+def test_snake_to_camel(snake: str, camel: str) -> None:
+    assert convert_case(snake, "camel") == camel
+
+
+def test_pascal_case_capitalizes_the_first_word() -> None:
+    assert convert_case("user_id", "pascal") == "UserId"
+
+
+@pytest.mark.parametrize("name", ["user_id", "http_response_code", "_private_name"])
+def test_conversions_round_trip(name: str) -> None:
+    assert convert_case(convert_case(name, "camel"), "snake") == name
+
+
+def test_convert_case_rejects_unknown_cases() -> None:
+    with pytest.raises(ValueError, match="case"):
+        # The value is invalid on purpose.
+        convert_case("name", "kebab")  # type: ignore[arg-type]

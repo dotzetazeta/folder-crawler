@@ -1,12 +1,15 @@
 [build-system]
-requires = ["hatchling>=1.27.0"]
+requires = [
+    "hatchling>=1.27.0",
+    # Turns the links of the README into full ones, because PyPI has no other files.
+    "hatch-fancy-pypi-readme>=24.1.0",
+]
 build-backend = "hatchling.build"
 
 [project]
 name = "folder-crawler"
-dynamic = ["version"]
-description = "Fast, low-memory file crawler: scan, search, deduplicate, clean, compress and bundle files on a local disk."
-readme = "README.md"
+dynamic = ["version", "readme"]
+description = "Find, sort, clean, compare and pack the files of a folder, from Python or the command line."
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.10"
@@ -27,24 +30,34 @@ classifiers = [
     "Typing :: Typed",
 ]
 dependencies = [
-    "black",
-    "isort",
+    # Moves files to the recycle bin of Windows, macOS and Linux desktops.
+    "send2trash>=2.0",
 ]
 
 [project.optional-dependencies]
 # Deflate64 zip members, which Windows Explorer writes for large zip files.
 deflate64 = ["inflate64>=1.0.4"]
+# Formats Python code after `strip` removed comments and docstrings.
+python = [
+    "black>=24.1",
+    "isort>=5.13",
+]
 dev = [
-    "build",
-    "pytest",
-    "pytest-cov",
-    "ruff",
-    "mypy",
+    # Builds the package before a release.
+    "build>=1.2",
+    # The extra `python`, which the tests of `strip` and the format check need.
+    "black>=24.1",
+    "isort>=5.13",
+    # Checks.
+    "mypy>=1.11",
+    "pytest>=8.0",
+    "pytest-cov>=5.0",
+    "ruff>=0.6",
 ]
 
 [project.urls]
 Homepage = "https://github.com/dotzetazeta/folder-crawler"
-Documentation = "https://github.com/dotzetazeta/folder-crawler#readme"
+Documentation = "https://github.com/dotzetazeta/folder-crawler/blob/main/docs/library.md"
 Issues = "https://github.com/dotzetazeta/folder-crawler/issues"
 Changelog = "https://github.com/dotzetazeta/folder-crawler/blob/main/CHANGELOG.md"
 
@@ -54,6 +67,16 @@ crawler = "crawler._cli:main"
 [tool.hatch.version]
 path = "src/crawler/_version.py"
 
+[tool.hatch.metadata.hooks.fancy-pypi-readme]
+content-type = "text/markdown"
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.fragments]]
+path = "README.md"
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = '\]\((?!https?://|#)([^)]+)\)'
+replacement = '](https://github.com/dotzetazeta/folder-crawler/blob/main/\1)'
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/crawler"]
 
@@ -62,9 +85,10 @@ include = [
     "/src",
     "/LICENSE",
     "/README.md",
+    "/CONTRIBUTING.md",
+    "/SECURITY.md",
     "/pyproject.toml",
     "/tests",
-    "/tools",
     "/docs",
     "/examples",
     "/CHANGELOG.md",
@@ -82,13 +106,13 @@ addopts = "-ra"
 profile = "black"
 line_length = 88
 force_single_line = true
-src_paths = ["src", "examples", "tests", "tools"]
+src_paths = ["src", "examples", "tests"]
 py_version = 310
 
 [tool.ruff]
 line-length = 88
 target-version = "py310"
-src = ["src", "examples", "tests", "tools"]
+src = ["src", "examples", "tests"]
 
 [tool.ruff.lint]
 select = [
@@ -116,12 +140,26 @@ ignore = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
-# These modules run once per scanned file and work on posix-style str paths;
-# building a pathlib.Path for every file is measurably slower.
-"src/crawler/_scanning.py" = ["PTH"]
-"src/crawler/_sorting.py" = ["PTH"]
-"src/crawler/_filtering.py" = ["PTH"]
-"src/crawler/_summary.py" = ["PTH"]
-"src/crawler/_duplicates.py" = ["PTH"]
+# `IncompleteError.done` has the type that the interrupted call returns.
+"src/crawler/_exceptions.py" = ["ANN401"]
+# These modules work on posix-style str paths, one per scanned file; building a
+# pathlib.Path for every file is measurably slower.
 "src/crawler/_categories.py" = ["PTH"]
+"src/crawler/_comparison.py" = ["PTH"]
+"src/crawler/_compression.py" = ["PTH"]
+"src/crawler/_content.py" = ["PTH"]
+"src/crawler/_duplicates.py" = ["PTH"]
+"src/crawler/_file_info.py" = ["PTH"]
+"src/crawler/_hashing.py" = ["PTH"]
+"src/crawler/_patterns.py" = ["PTH"]
 "src/crawler/_protection.py" = ["PTH"]
+"src/crawler/_scanning.py" = ["PTH"]
+"src/crawler/_search.py" = ["PTH"]
+"src/crawler/_sorting.py" = ["PTH"]
+"src/crawler/_summary.py" = ["PTH"]
+"src/crawler/_transfer.py" = ["PTH"]
+
+[[tool.mypy.overrides]]
+# Send2Trash has no type information.
+module = "send2trash.*"
+ignore_missing_imports = true

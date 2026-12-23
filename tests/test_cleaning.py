@@ -6,10 +6,10 @@ from pathlib import Path
 
 import pytest
 
-from crawler import DEFAULT_CACHE_DIR_PATTERNS
-from crawler import DEFAULT_CACHE_FILE_PATTERNS
-from crawler import find_cache_items
 from crawler._cleaning import build_name_matcher
+from crawler._cleaning import find_cache_items
+from crawler._defaults import DEFAULT_CACHE_DIR_PATTERNS
+from crawler._defaults import DEFAULT_CACHE_FILE_PATTERNS
 
 
 def _find(root: Path) -> set[str]:

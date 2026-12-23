@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import pytest
 
-from crawler import categorize
-from crawler import human_size
+from crawler.tools import categorize
+from crawler.tools import human_size
 
 
 @pytest.mark.parametrize(

@@ -10,6 +10,7 @@ __all__ = [
     "FILE_CATEGORIES",
     "OTHER_CATEGORY",
     "categorize",
+    "has_extension",
     "normalize_extensions",
 ]
 
@@ -67,14 +68,38 @@ def categorize(path: str) -> str:
     return _CATEGORY_BY_EXTENSION.get(extension, OTHER_CATEGORY)
 
 
+def has_extension(name: str, extensions: Iterable[str]) -> bool:
+    """Return whether the file `name` ends with one of the normalized `extensions`.
+
+    An extension of two parts, such as `.tar.gz`, is compared with both parts.
+    """
+    lowered = name.lower()
+    last = os.path.splitext(lowered)[1]
+    for extension in extensions:
+        if last == extension:
+            return True
+        if extension.count(".") > 1 and lowered.endswith(extension):
+            return len(lowered) > len(extension)
+    return False
+
+
 def normalize_extensions(extensions: Iterable[str] | None) -> frozenset[str] | None:
-    """Return lowercase extensions with a leading dot, or `None` when none are given."""
-    if not extensions:
+    """Return lowercase extensions with a leading dot, or `None` for `None`.
+
+    A string is read as one extension. Raise `ValueError` for an empty list or name,
+    because a search that lost its criterion would match every file.
+    """
+    if extensions is None:
         return None
 
+    names = [extensions] if isinstance(extensions, str) else list(extensions)
+    if not names:
+        raise ValueError("extensions is empty; leave it out to match every file")
     normalized: set[str] = set()
-    for extension in extensions:
+    for extension in names:
         lowered = extension.lower()
+        if not lowered.strip("."):
+            raise ValueError(f"Not a file extension: {extension!r}")
         if not lowered.startswith("."):
             lowered = f".{lowered}"
         normalized.add(lowered)

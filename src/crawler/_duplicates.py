@@ -7,7 +7,6 @@ expensive, so that most files are never fully read: same size, then same first
 
 from __future__ import annotations
 
-import hashlib
 import logging
 import os
 from collections.abc import Callable
@@ -19,27 +18,25 @@ from typing import Literal
 from typing import TypeVar
 from typing import get_args
 
+from crawler._hashing import HEAD_HASH_BYTES
+from crawler._hashing import hash_file
+from crawler._hashing import hash_file_head
+from crawler._inputs import check_choice
 from crawler._progress import ProgressMeter
 
 __all__ = [
     "DuplicateBy",
     "DuplicateGroup",
-    "KeepWhich",
+    "Keep",
     "find_duplicate_groups",
     "group_by_content",
     "group_by_name",
-    "hash_file",
-    "hash_file_head",
-    "redundant_files",
 ]
 
 logger = logging.getLogger(__name__)
 
 DuplicateBy = Literal["content", "name"]
-KeepWhich = Literal["first", "last"]
-
-HEAD_HASH_BYTES = 64 * 1024
-HASH_CHUNK_BYTES = 1024 * 1024
+Keep = Literal["oldest", "newest", "first", "last"]
 
 KeyType = TypeVar("KeyType", bound=Hashable)
 
@@ -57,22 +54,27 @@ class DuplicateGroup:
     size: int | None
     files: list[str] = field(default_factory=list)
 
+    @property
+    def wasted(self) -> int:
+        """Return the bytes that all copies but one take up, or 0 by name."""
+        return (self.size or 0) * (len(self.files) - 1)
 
-def hash_file(path: str, chunk_size: int = HASH_CHUNK_BYTES) -> str:
-    """Return the BLAKE2b hex digest of a whole file, read in fixed-size chunks."""
-    digest = hashlib.blake2b()
-    buffer = bytearray(chunk_size)
-    view = memoryview(buffer)
-    with open(path, "rb", buffering=0) as handle:
-        while bytes_read := handle.readinto(buffer):
-            digest.update(view[:bytes_read])
-    return digest.hexdigest()
+    def extras(self, keep: Keep = "oldest") -> list[str]:
+        """Return the files that can go when one of the group is kept.
 
-
-def hash_file_head(path: str, num_bytes: int = HEAD_HASH_BYTES) -> str:
-    """Return the BLAKE2b hex digest of the first `num_bytes` of a file."""
-    with open(path, "rb") as handle:
-        return hashlib.blake2b(handle.read(num_bytes)).hexdigest()
+        `keep` is `"oldest"` or `"newest"` by modification time, or the `"first"` or
+        `"last"` in the order of `files`. Among files of the same age the first is kept.
+        """
+        check_choice("keep", keep, get_args(Keep))
+        if keep == "last":
+            survivor = self.files[-1]
+        elif keep == "oldest":
+            survivor = min(self.files, key=os.path.getmtime)
+        elif keep == "newest":
+            survivor = max(self.files, key=os.path.getmtime)
+        else:
+            survivor = self.files[0]
+        return [path for path in self.files if path != survivor]
 
 
 def group_by_name(paths: Iterable[str]) -> list[DuplicateGroup]:
@@ -91,9 +93,26 @@ def group_by_name(paths: Iterable[str]) -> list[DuplicateGroup]:
 def group_by_content(
     paths: Iterable[str], *, show_progress: bool = False
 ) -> list[DuplicateGroup]:
-    """Group files with identical content. Empty files are ignored."""
+    """Group files with identical content.
+
+    Empty files are ignored, and so are further names of one file: symbolic links,
+    hard links and paths through a linked directory. Deleting such a "copy" could
+    delete the only file there is.
+    """
+    seen: set[tuple[int, int]] = set()
+
+    def size_of_new_file(path: str) -> int:
+        if os.path.islink(path):
+            return 0
+        file_stat = os.stat(path)
+        identity = (file_stat.st_dev, file_stat.st_ino)
+        if identity in seen:
+            return 0
+        seen.add(identity)
+        return file_stat.st_size
+
     with ProgressMeter("Reading sizes", enabled=show_progress) as meter:
-        by_size = _bucket_by(meter.track(paths), os.path.getsize)
+        by_size = _bucket_by(meter.track(paths), size_of_new_file)
 
     candidates: list[tuple[int, list[str]]] = []
     for size, same_size in by_size.items():
@@ -118,22 +137,10 @@ def find_duplicate_groups(
     show_progress: bool = False,
 ) -> list[DuplicateGroup]:
     """Return the groups of duplicates among `paths`, by `"content"` or `"name"`."""
-    if by == "content":
-        return group_by_content(paths, show_progress=show_progress)
+    check_choice("by", by, get_args(DuplicateBy))
     if by == "name":
         return group_by_name(paths)
-    raise ValueError(f"by must be one of {get_args(DuplicateBy)}, got {by!r}")
-
-
-def redundant_files(group: DuplicateGroup, keep: KeepWhich = "first") -> list[str]:
-    """Return the files of `group` that can go once one survivor is kept.
-
-    The survivor is the first or the last file of the group, as `keep` says.
-    """
-    if keep not in get_args(KeepWhich):
-        raise ValueError(f"keep must be one of {get_args(KeepWhich)}, got {keep!r}")
-    survivor = group.files[0] if keep == "first" else group.files[-1]
-    return [path for path in group.files if path != survivor]
+    return group_by_content(paths, show_progress=show_progress)
 
 
 def _confirm_same_size(size: int, same_size: list[str]) -> list[DuplicateGroup]:
