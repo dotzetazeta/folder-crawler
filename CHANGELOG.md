@@ -38,8 +38,11 @@ maildepot 1.1 works with this version unchanged.
   endings. A second run no longer replaces the backup of the first one.
 - Black and isort are no longer installed; `pip install "folder-crawler[python]"` adds them. The
   import takes less than half the time.
+<<<<<<< HEAD
 - `split()` restores a bundle whose line endings Git or an editor changed, and raises
   `BundleFormatError` for a file that is no bundle.
+=======
+>>>>>>> origin/main
 - Send2Trash is a new dependency.
 - The duplicate that stays is the oldest file, not the first by name.
 

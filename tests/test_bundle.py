@@ -12,6 +12,7 @@ from crawler import UnsafePathError
 
 
 def _write_bundle(path: Path, text: str) -> Path:
+<<<<<<< HEAD
     path.write_text(text, encoding="utf-8", newline="\n")
     return path
 
@@ -21,6 +22,12 @@ def _convert_to_windows(path: Path) -> None:
     path.write_bytes(path.read_bytes().replace(b"\n", b"\r\n"))
 
 
+=======
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+>>>>>>> origin/main
 def test_the_content_survives_the_round_trip(tmp_path: Path) -> None:
     contents = {
         "crlf.txt": b"a\r\nb\r\n",
@@ -64,6 +71,7 @@ def test_split_rejects_broken_markers(tmp_path: Path, text: str, message: str) -
 
     with pytest.raises(BundleFormatError, match=message):
         Crawler.split(bundle, tmp_path / "out")
+<<<<<<< HEAD
     _convert_to_windows(bundle)
     with pytest.raises(BundleFormatError, match=message):
         Crawler.split(bundle, tmp_path / "out")
@@ -90,6 +98,10 @@ def test_split_refuses_a_file_that_is_no_bundle(tmp_path: Path) -> None:
         Crawler.split(notes, tmp_path / "out")
 
 
+=======
+
+
+>>>>>>> origin/main
 def test_split_rejects_paths_outside_the_destination(tmp_path: Path) -> None:
     bundle = _write_bundle(
         tmp_path / "bundle.txt",
