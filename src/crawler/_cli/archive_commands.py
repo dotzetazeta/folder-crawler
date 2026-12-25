@@ -13,8 +13,8 @@ from crawler._cli.options import Commands
 from crawler._cli.options import make_crawler
 from crawler._cli.options import print_lines
 from crawler._cli.options import should_show_progress
-from crawler._compression import extract
 from crawler._exceptions import IncompleteError
+from crawler._pack.compression import extract
 
 __all__ = ["register"]
 

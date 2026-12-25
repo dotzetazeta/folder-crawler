@@ -7,17 +7,17 @@ done, `hash_file` compares contents, `categorize` sorts names into categories, a
 
 from __future__ import annotations
 
-from crawler._atomic import atomic_path
-from crawler._categories import CATEGORIES
-from crawler._categories import FILE_CATEGORIES
-from crawler._categories import categorize
-from crawler._formatting import human_size
-from crawler._formatting import parse_size
-from crawler._hashing import HEAD_HASH_BYTES
-from crawler._hashing import hash_file
-from crawler._progress import ProgressMeter
-from crawler._scanning import iter_paths
-from crawler._scanning import normalize_path
+from crawler._common.atomic import atomic_path
+from crawler._common.categories import CATEGORIES
+from crawler._common.categories import FILE_CATEGORIES
+from crawler._common.categories import categorize
+from crawler._common.paths import normalize_path
+from crawler._common.progress import ProgressMeter
+from crawler._common.sizes import human_size
+from crawler._common.sizes import parse_size
+from crawler._compare.hashing import HEAD_HASH_BYTES
+from crawler._compare.hashing import hash_file
+from crawler._scan.walk import iter_paths
 
 __all__ = [
     "CATEGORIES",

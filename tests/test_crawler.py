@@ -222,7 +222,7 @@ def test_strip_keeps_every_backup_and_the_line_endings(tmp_path: Path) -> None:
 def test_a_failure_of_a_cleanup_names_the_path(
     sample_tree: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("crawler._transfer.delete_path", _fail)
+    monkeypatch.setattr("crawler._remove.paths.delete_path", _fail)
 
     with pytest.raises(IncompleteError) as caught:
         Crawler(sample_tree).clean_cache()

@@ -12,8 +12,8 @@ from crawler._cli.options import add_dry_run
 from crawler._cli.options import add_if_exists
 from crawler._cli.options import make_crawler
 from crawler._cli.options import print_lines
+from crawler._common.defaults import DEFAULT_BUNDLE_EXTRA_FILES
 from crawler._crawler import Crawler
-from crawler._defaults import DEFAULT_BUNDLE_EXTRA_FILES
 from crawler._exceptions import IncompleteError
 
 __all__ = ["register"]

@@ -18,8 +18,8 @@ from crawler._cli.options import add_dry_run
 from crawler._cli.options import add_to_trash
 from crawler._cli.options import make_crawler
 from crawler._cli.options import print_lines
+from crawler._common.names import NameCase
 from crawler._exceptions import IncompleteError
-from crawler.names import NameCase
 
 __all__ = ["register"]
 

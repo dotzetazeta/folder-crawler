@@ -25,10 +25,10 @@ from crawler._cli.options import add_dry_run
 from crawler._cli.options import add_if_exists
 from crawler._cli.options import make_crawler
 from crawler._cli.options import wrap
+from crawler._common.names import NameCase
+from crawler._common.paths import normalize_path
 from crawler._exceptions import IncompleteError
-from crawler._scanning import normalize_path
-from crawler._search import compile_regex
-from crawler.names import NameCase
+from crawler._find.search import compile_regex
 
 __all__ = [
     "Chain",

@@ -11,11 +11,11 @@ from dataclasses import dataclass
 from typing import TypeAlias
 from typing import get_args
 
+from crawler._common.changes import IfExists
+from crawler._common.defaults import DEFAULT_IGNORE_DIRS
 from crawler._crawler import Crawler
-from crawler._defaults import DEFAULT_IGNORE_DIRS
-from crawler._sorting import SORT_BY_CHOICES
-from crawler._sorting import SORT_ORDER_CHOICES
-from crawler._transfer import IfExists
+from crawler._scan.sorting import SORT_BY_CHOICES
+from crawler._scan.sorting import SORT_ORDER_CHOICES
 
 __all__ = [
     "CommandHelp",

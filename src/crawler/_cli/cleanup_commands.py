@@ -11,15 +11,15 @@ from crawler._cli.options import add_dry_run
 from crawler._cli.options import add_to_trash
 from crawler._cli.options import make_crawler
 from crawler._cli.options import print_lines
+from crawler._common.defaults import DEFAULT_CACHE_DIR_PATTERNS
+from crawler._common.defaults import DEFAULT_CACHE_FILE_PATTERNS
+from crawler._common.sizes import human_size
+from crawler._compare.duplicates import DuplicateBy
+from crawler._compare.duplicates import DuplicateGroup
+from crawler._compare.duplicates import Keep
 from crawler._crawler import Crawler
-from crawler._defaults import DEFAULT_CACHE_DIR_PATTERNS
-from crawler._defaults import DEFAULT_CACHE_FILE_PATTERNS
-from crawler._duplicates import DuplicateBy
-from crawler._duplicates import DuplicateGroup
-from crawler._duplicates import Keep
 from crawler._exceptions import IncompleteError
-from crawler._formatting import human_size
-from crawler._protection import ProtectedPaths
+from crawler._scan.protection import ProtectedPaths
 
 __all__ = ["register"]
 

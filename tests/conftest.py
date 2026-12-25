@@ -96,6 +96,8 @@ class FakeExifTool:
 def exiftool(monkeypatch: pytest.MonkeyPatch) -> FakeExifTool:
     """Replace ExifTool with a stand-in."""
     fake = FakeExifTool()
-    monkeypatch.setattr("crawler._properties.shutil.which", lambda _name: "exiftool")
-    monkeypatch.setattr("crawler._properties.subprocess.run", fake.run)
+    monkeypatch.setattr(
+        "crawler._find.properties.shutil.which", lambda _name: "exiftool"
+    )
+    monkeypatch.setattr("crawler._find.properties.subprocess.run", fake.run)
     return fake

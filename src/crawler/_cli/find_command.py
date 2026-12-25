@@ -11,16 +11,16 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from crawler._archive_search import ArchivedFile
-from crawler._atomic import write_text_atomic
-from crawler._categories import CATEGORIES
 from crawler._cli.chain import Chain
 from crawler._cli.chain import add_chain_options
 from crawler._cli.options import CommandHelp
 from crawler._cli.options import Commands
 from crawler._cli.options import make_crawler
+from crawler._common.atomic import write_text_atomic
+from crawler._common.categories import CATEGORIES
+from crawler._common.paths import normalize_path
 from crawler._exceptions import IncompleteError
-from crawler._scanning import normalize_path
+from crawler._find.in_archives import ArchivedFile
 
 __all__ = ["register"]
 
