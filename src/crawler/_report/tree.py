@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from dataclasses import field
 from pathlib import Path
 
+from crawler._common.paths import is_directory_entry
 from crawler._common.paths import to_posix
 from crawler._common.sizes import human_size
 from crawler._scan.sorting import SortBy
@@ -80,7 +81,7 @@ class TreeRenderer:
         return not (is_ignored and self._is_directory(entry))
 
     def _is_directory(self, entry: os.DirEntry[str]) -> bool:
-        return entry.is_dir(follow_symlinks=self.options.follow_symlinks)
+        return is_directory_entry(entry, follow_symlinks=self.options.follow_symlinks)
 
     def _label(self, entry: os.DirEntry[str], is_directory: bool) -> str:
         if is_directory:

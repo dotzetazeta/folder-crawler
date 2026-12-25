@@ -11,6 +11,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from dataclasses import field
 
+from crawler._common.paths import is_directory_entry
 from crawler._common.paths import to_posix
 from crawler._common.progress import ProgressMeter
 from crawler._scan.protection import ProtectedPaths
@@ -78,7 +79,9 @@ def find_cache_items(
             directory = pending.pop()
             for entry in _list_directory(directory):
                 path = to_posix(entry.path)
-                if not entry.is_dir(follow_symlinks=settings.follow_symlinks):
+                if not is_directory_entry(
+                    entry, follow_symlinks=settings.follow_symlinks
+                ):
                     if is_cache_file(entry.name) and not entry.is_symlink():
                         found.files.append(path)
                     continue

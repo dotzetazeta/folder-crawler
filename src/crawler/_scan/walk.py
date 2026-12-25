@@ -13,6 +13,7 @@ from collections.abc import Collection
 from collections.abc import Iterator
 from dataclasses import dataclass
 
+from crawler._common.paths import is_directory_entry
 from crawler._common.paths import normalize_path
 from crawler._common.paths import to_posix
 from crawler._scan.protection import is_protected_dir
@@ -134,13 +135,13 @@ def is_empty_directory(directory: str, ignoring: Collection[str] = ()) -> bool:
 
 def _classify(entry: os.DirEntry[str], options: ScanOptions) -> bool | None:
     """Return whether `entry` is a directory, or `None` when it must be skipped."""
-    if entry.is_dir(follow_symlinks=options.follow_symlinks):
+    if is_directory_entry(entry, follow_symlinks=options.follow_symlinks):
         if entry.name in options.ignore_dirs:
             return None
         if options.skip_protected and is_protected_dir(to_posix(entry.path)):
             return None
         return True
-    if entry.is_symlink() and entry.is_dir():
+    if entry.is_symlink() and is_directory_entry(entry, follow_symlinks=True):
         # A symlinked directory that is deliberately not followed.
         return None
     return False

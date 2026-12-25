@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 
-__all__ = ["is_real_directory", "normalize_path", "to_posix"]
+__all__ = ["is_directory_entry", "is_real_directory", "normalize_path", "to_posix"]
 
 
 def to_posix(path: str) -> str:
@@ -27,3 +27,15 @@ def normalize_path(path: str | os.PathLike[str]) -> str:
 def is_real_directory(path: str) -> bool:
     """Return whether `path` is a directory and not a link to one."""
     return os.path.isdir(path) and not os.path.islink(path)
+
+
+def is_directory_entry(entry: os.DirEntry[str], *, follow_symlinks: bool) -> bool:
+    """Return whether `entry` is a directory, or a link to one if links are followed.
+
+    A link that points to itself makes `DirEntry.is_dir` raise an error, which would end
+    the loop over its neighbors. It leads nowhere, so it counts as a broken link does.
+    """
+    try:
+        return entry.is_dir(follow_symlinks=follow_symlinks)
+    except OSError:
+        return False

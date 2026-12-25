@@ -355,3 +355,22 @@ def test_file_info(tmp_path: Path) -> None:
     assert (info.size, info.category) == (3, "images")
     assert info.modified.timestamp() == 1_600_000_000
     assert len(crawler.file_info()) == 2
+
+
+@pytest.mark.parametrize("follow_symlinks", [False, True])
+def test_a_link_to_itself_hides_no_other_file(
+    tmp_path: Path, follow_symlinks: bool
+) -> None:
+    # Files made before and after the link, because the order on disk is not fixed.
+    names = [f"{number:02}.pyc" for number in range(20)]
+    write_files(tmp_path, dict.fromkeys(names[:10], "x"))
+    try:
+        (tmp_path / "loop").symlink_to("loop")
+    except OSError:
+        pytest.skip("this account may not make links")
+    write_files(tmp_path, dict.fromkeys(names[10:], "x"))
+    crawler = Crawler(tmp_path, follow_symlinks=follow_symlinks)
+
+    assert [Path(path).name for path in crawler.find("*.pyc")] == names
+    assert len(crawler.tree().splitlines()) == len([tmp_path, "loop", *names])
+    assert len(crawler.clean_cache(dry_run=True)) == len(names)

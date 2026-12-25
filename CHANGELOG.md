@@ -12,6 +12,12 @@ All notable changes to this project are documented here. The format follows
   scripts and commands: `crawler`, `crawler.archives`, `crawler.names`, `crawler.python` and `crawler.tools` offer
   the same names as before.
 
+### Fixed
+
+- A link that points to itself no longer hides the other files of its folder. `find()` and everything that uses its
+  list, such as `compress()` and `find_duplicates()`, left out some of them and only logged a warning. With
+  `follow_symlinks=True`, `tree()` and `clean_cache()` stopped with an error.
+
 ## [2.0.0] - 2026-12-23
 
 One object, `Crawler`, with plain options instead of helper objects, and errors that name each
