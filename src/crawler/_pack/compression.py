@@ -1,4 +1,4 @@
-"""Create and extract zip, tar.gz and gz files.
+"""Create and extract zip, tar.gz and gz files, and extract 7z files.
 
 Every file is written to a temporary name first and moved into place once it is
 complete, so an interrupted run never leaves a truncated archive or a
@@ -23,14 +23,15 @@ from pathlib import Path
 from typing import Literal
 from typing import get_args
 
+from crawler._archives.limits import DEFAULT_EXTRACTION_LIMITS
+from crawler._archives.limits import NO_EXTRACTION_LIMITS
+from crawler._archives.limits import ExtractionBudget
+from crawler._archives.limits import ExtractionLimits
+from crawler._archives.limits import LimitedReader
 from crawler._archives.reader import DAMAGE_ERRORS
-from crawler._archives.reader import DEFAULT_EXTRACTION_LIMITS
-from crawler._archives.reader import NO_EXTRACTION_LIMITS
-from crawler._archives.reader import ExtractionBudget
-from crawler._archives.reader import ExtractionLimits
-from crawler._archives.reader import LimitedReader
 from crawler._archives.reader import archive_format
 from crawler._archives.reader import iter_archive_members
+from crawler._archives.reader import open_seven_zip_file
 from crawler._archives.zip_members import member_time
 from crawler._archives.zip_members import open_zip_member
 from crawler._archives.zip_members import unreadable_reason
@@ -47,6 +48,7 @@ from crawler._common.progress import ProgressMeter
 from crawler._common.sizes import parse_size
 from crawler._exceptions import DamagedArchiveError
 from crawler._exceptions import IncompleteError
+from crawler._exceptions import UnsupportedArchiveError
 from crawler._pack.member_writer import MemberWriter
 from crawler._remove.paths import remove_paths
 from crawler._scan.walk import walk_paths
@@ -107,6 +109,10 @@ def pack(
 ) -> str:
     """Write `members`, pairs of path and name in the archive, into `archive`."""
     archive_kind = archive_format(archive)
+    if archive_kind not in _WRITERS:
+        raise UnsupportedArchiveError(
+            f"A .{archive_kind} file can only be read; use .zip or .tar.gz"
+        )
     if not members:
         raise ValueError(f"No files to put into {normalize_path(archive)}")
     if archive_kind == "gz" and (len(members) > 1 or Path(members[0][0]).is_dir()):
@@ -140,7 +146,9 @@ def extract(
     limits: bool | ExtractionLimits = True,
     show_progress: bool = False,
 ) -> list[str]:
-    """Unpack a `.zip`, `.tar.gz`, `.tgz` or `.gz` file and return the new paths.
+    """Unpack a `.zip`, `.tar.gz`, `.tgz`, `.gz` or `.7z` file and return the new paths.
+
+    A `.7z` file needs the extra `7z`: `pip install "folder-crawler[7z]"`.
 
     The files go into the folder `destination`, or next to the archive without one.
     `members` picks files by their name in the archive. Files that exist already,
@@ -172,6 +180,8 @@ def extract(
             reader.read_zip()
         elif archive_kind == "tar.gz":
             reader.read_tar()
+        elif archive_kind == "7z":
+            reader.read_seven_zip()
         else:
             reader.read_gz()
     for name in sorted(reader.missing):
@@ -240,6 +250,23 @@ class _Extraction:
         with gzip.open(self._archive, "rb") as raw_reader:
             reader = LimitedReader(raw_reader, self._budget, member_name=name)
             self._writer.write(name, reader, self._archive.stat().st_mtime)
+
+    def read_seven_zip(self) -> None:
+        """Extract the members of a 7z file. Links are only logged."""
+        with open_seven_zip_file(self._archive) as content:
+            for directory in content.directories:
+                self._is_wanted(directory, is_directory=True)
+            wanted: set[str] = set()
+            for member in content.members:
+                if self._is_wanted(member.name, is_directory=False):
+                    self._writer.resolve(member.name)
+                    wanted.add(member.name)
+            with self._meter(total=len(wanted)) as meter:
+                for member, reader in meter.track(content.read(self._budget, wanted)):
+                    if reader is None:
+                        logger.warning("Leaving out link %s", member.name)
+                        continue
+                    self._writer.write(member.name, reader, member.mtime)
 
     def _read_zip_member(
         self, zip_file: zipfile.ZipFile, info: zipfile.ZipInfo

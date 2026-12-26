@@ -37,17 +37,23 @@ dependencies = [
 [project.optional-dependencies]
 # Deflate64 zip members, which Windows Explorer writes for large zip files.
 deflate64 = ["inflate64>=1.0.4"]
+# Reading .7z files.
+7z = ["py7zr>=1.1"]
 # Formats Python code after `strip` removed comments and docstrings.
 python = [
     "black>=24.1",
     "isort>=5.13",
 ]
+# Everything above.
+all = ["folder-crawler[deflate64,7z,python]"]
 dev = [
     # Builds the package before a release.
     "build>=1.2",
     # The extra `python`, which the tests of `strip` and the format check need.
     "black>=24.1",
     "isort>=5.13",
+    # The tests read and write .7z files.
+    "py7zr>=1.1",
     # Checks.
     "mypy>=1.11",
     "pytest>=8.0",

@@ -59,7 +59,7 @@ def test_is_archive_name_knows_the_readable_formats(name: str, expected: bool) -
     assert is_archive_name(name) is expected
 
 
-@pytest.mark.parametrize("name", ["a.7z", "a.rar", "a.tar", "report.pdf"])
+@pytest.mark.parametrize("name", ["a.rar", "a.tar", "report.pdf"])
 def test_is_archive_name_leaves_other_files_alone(name: str) -> None:
     assert is_archive_name(name) is False
 

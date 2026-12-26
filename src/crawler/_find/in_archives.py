@@ -1,4 +1,4 @@
-"""Search for files inside zip, tar.gz and gz archives without unpacking them."""
+"""Search for files inside zip, tar.gz, gz and 7z archives without unpacking them."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from crawler._archives.reader import DAMAGE_ERRORS
-from crawler._archives.reader import iter_archive_members
+from crawler._archives.reader import list_archive_members
 from crawler._common.progress import ProgressMeter
 from crawler._exceptions import CrawlerError
 from crawler._find.search import Criteria
@@ -57,7 +57,7 @@ def search_archives(
 
 def _search_archive(archive: str, criteria: Criteria) -> list[ArchivedFile]:
     found: list[ArchivedFile] = []
-    for member, _ in iter_archive_members(archive):
+    for member in list_archive_members(archive):
         if not criteria.matches_path(member.name):
             continue
         if criteria.matches_stat(member.size, member.mtime):

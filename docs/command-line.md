@@ -77,7 +77,7 @@ crawler find --root downloads --ext docx --property "Author=*acme*"
 crawler find --root downloads --category images --format csv --show-property Model
 ```
 
-Look inside `.zip`, `.tar.gz` and `.gz` files, then take one file out:
+Look inside `.zip`, `.tar.gz`, `.gz` and `.7z` files, then take one file out:
 
 ```bash
 crawler find "*.txt" --root downloads --inside-archives  # .../good.zip!/in/one.txt
@@ -162,6 +162,7 @@ crawler extract project.zip --to trusted --no-limits
 ```
 
 `compress` without files packs the root. `extract` without `--to` unpacks next to the archive.
+`.7z` files can be searched and unpacked with the [extra `7z`](installation.md#extras), but not written.
 
 ## clean-cache and remove-empty-dirs
 

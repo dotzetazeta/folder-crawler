@@ -76,7 +76,7 @@ def register(commands: Commands) -> None:
     output.add_argument(
         "--inside-archives",
         action="store_true",
-        help="list matching files inside zip, tar.gz and gz files instead",
+        help="list matching files inside zip, tar.gz, gz and 7z files instead",
     )
     output.add_argument(
         "--write-to", metavar="FILE", help="also write the output to this file"

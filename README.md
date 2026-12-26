@@ -15,7 +15,7 @@ Find, sort, clean, compare and pack the files of a folder, from Python or the co
 - **Find** files by name, type, size, date, text, properties, or inside archives
 - **Move, copy and rename** them, sorted into subfolders by date or type
 - **Clean up** duplicates, caches and empty folders
-- **Pack** what you found into a `.zip` or `.tar.gz`, and unpack it safely
+- **Pack** what you found into a `.zip` or `.tar.gz`, and unpack those and `.7z` files safely
 - **Lose nothing:** an existing file is not replaced unless you ask, and moves can be undone
 
 ## Install

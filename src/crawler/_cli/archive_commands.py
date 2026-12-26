@@ -39,12 +39,13 @@ _COMPRESS_HELP = CommandHelp(
 )
 _EXTRACT_HELP = CommandHelp(
     arguments="ARCHIVE [--to DIR] [options]",
-    summary="Extract a .zip, .tar.gz (.tgz) or .gz file",
+    summary="Extract a .zip, .tar.gz (.tgz), .gz or .7z file",
     details=(
         "Members that would land outside the target directory are refused, and "
         "links are left out. Files that exist already are kept and reported. "
         "Extraction stops past 16 GB, 100,000 members or a 200 to 1 compression "
-        "ratio, which catches zip bombs. Prints the extracted files."
+        "ratio, which catches zip bombs. A .7z file needs the extra 7z: "
+        'pip install "folder-crawler[7z]". Prints the extracted files.'
     ),
     examples=(
         "crawler extract src.tar.gz --to restored",

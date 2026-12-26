@@ -207,11 +207,11 @@ class Crawler:
         modified_after: date | str | None = None,
         modified_before: date | str | None = None,
     ) -> list[ArchivedFile]:
-        """Return the files inside `.zip`, `.tar.gz`, `.tgz` and `.gz` files that match.
+        """Return the files inside `.zip`, `.tar.gz`, `.gz` and `.7z` files that match.
 
         The criteria are those of `find`. Nothing is unpacked; `extract` with
         `members=[found.name]` gets a file out. Raise `IncompleteError` when an archive
-        cannot be read.
+        cannot be read; a `.7z` file needs the extra `7z`.
         """
         criteria = Criteria(
             pattern=pattern,
@@ -225,7 +225,7 @@ class Crawler:
             modified_after=modified_after,
             modified_before=modified_before,
         )
-        archives = self.find(extensions=["zip", "tar.gz", "tgz", "gz"])
+        archives = self.find(extensions=["zip", "tar.gz", "tgz", "gz", "7z"])
         failed: dict[str, str] = {}
         found = search_archives(
             archives, criteria, failed, show_progress=self.show_progress

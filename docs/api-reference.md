@@ -126,7 +126,7 @@ All take `dry_run=True`, raise `IncompleteError` when some files fail, and keep 
 | `CrawlerError` | base class of all below |
 | `IncompleteError` | some files failed; `action`, `done`, `failed` |
 | `DamagedArchiveError` | an archive is cut off, corrupt or not what its name says |
-| `UnsupportedArchiveError` | the name of an archive has none of the known extensions |
+| `UnsupportedArchiveError` | the name of an archive has none of the known extensions, or a `.7z` file is encrypted or should be written |
 | `ExtractionLimitError` | an archive unpacks to more than the limits allow |
 | `UnsafePathError` | a file in an archive or bundle would land outside the destination |
 | `BundleFormatError` | the markers in a bundle do not fit together |
@@ -144,15 +144,16 @@ These do not need a `Crawler`. Most programs will not use them.
 
 | Name | Does |
 |---|---|
-| `iter_archive_members(archive, *, name=None, limits=None)` | yields each `ArchiveMember` with a stream of its bytes, or with `None` when Python cannot unpack it; `limits=None` means the default limits |
-| `archive_format(path)` | the `ArchiveFormat` that a name asks for: `"zip"`, `"tar.gz"` or `"gz"` |
-| `is_archive_name(name)` | whether a name ends like an archive |
+| `iter_archive_members(archive, *, name=None, limits=None, only=None)` | yields each `ArchiveMember` with a stream of its bytes, or with `None` when Python cannot unpack it; `limits=None` means the default limits; `only` holds the names to yield, and a `.7z` file is unpacked no further than they need |
+| `archive_format(path)` | the `ArchiveFormat` that a name asks for: `"zip"`, `"tar.gz"`, `"gz"` or `"7z"` |
+| `is_archive_name(name)` | whether `iter_archive_members()` can read a file of this name; `.7z` only counts when py7zr is installed |
 | `ArchiveMember` | `name`, `size`, `mtime`, `compressed_size`, `readable`, `reason` |
 | `ExtractionLimits` | `max_total_bytes`, `max_members`, `max_ratio`, `ratio_floor_bytes` |
 | `DEFAULT_EXTRACTION_LIMITS`, `NO_EXTRACTION_LIMITS` | the two usual limits |
 | `ExtractionBudget`, `LimitedReader`, `BinaryReader` | hold a stream of your own to the limits |
 
 `iter_archive_members()` raises Python's own errors for a damaged archive, such as `zipfile.BadZipFile`.
+For a `.7z` file it raises `DamagedArchiveError`, and `MissingPackageError` without the [extra `7z`](installation.md#extras).
 
 ### crawler.names
 

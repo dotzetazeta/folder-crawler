@@ -1,49 +1,53 @@
 """Read archive members as streams, within limits that stop zip bombs.
 
-`iter_archive_members` walks the files of a zip, tar.gz or gz archive without
-writing anything to disk, so callers can hash, filter or copy members one at a
-time. `ExtractionLimits` bounds what any archive may produce. The limits are
-checked against the bytes actually read, never against the sizes an archive
-header claims, so a forged header cannot get past them.
+`iter_archive_members` walks the files of a zip, tar.gz, gz or 7z archive without
+writing anything to disk, so callers can hash, filter or copy members one at a time.
+Reading `.7z` files needs the optional package py7zr, the extra `7z`.
 """
 
 from __future__ import annotations
 
 import gzip
+import importlib.util
 import os
 import tarfile
 import time
 import zipfile
 import zlib
+from collections.abc import Collection
 from collections.abc import Iterator
-from dataclasses import dataclass
+from contextlib import AbstractContextManager
 from pathlib import Path
 from typing import IO
+from typing import TYPE_CHECKING
 from typing import Literal
-from typing import Protocol
 
+from crawler._archives.limits import DEFAULT_EXTRACTION_LIMITS
+from crawler._archives.limits import ExtractionBudget
+from crawler._archives.limits import ExtractionLimits
+from crawler._archives.limits import LimitedReader
+from crawler._archives.member import LINK_REASON
+from crawler._archives.member import ArchiveMember
 from crawler._archives.zip_members import member_time
 from crawler._archives.zip_members import open_zip_member
 from crawler._archives.zip_members import unreadable_reason
-from crawler._exceptions import ExtractionLimitError
+from crawler._exceptions import MissingPackageError
 from crawler._exceptions import UnsupportedArchiveError
+
+if TYPE_CHECKING:
+    from crawler._archives.seven_zip import SevenZipArchive
 
 __all__ = [
     "DAMAGE_ERRORS",
-    "DEFAULT_EXTRACTION_LIMITS",
-    "NO_EXTRACTION_LIMITS",
     "ArchiveFormat",
-    "ArchiveMember",
-    "BinaryReader",
-    "ExtractionBudget",
-    "ExtractionLimits",
-    "LimitedReader",
     "archive_format",
     "is_archive_name",
     "iter_archive_members",
+    "list_archive_members",
+    "open_seven_zip_file",
 ]
 
-ArchiveFormat = Literal["zip", "tar.gz", "gz"]
+ArchiveFormat = Literal["zip", "tar.gz", "gz", "7z"]
 PathLike = str | os.PathLike[str]
 
 # What the standard library raises for an archive that is cut off or corrupt.
@@ -55,163 +59,12 @@ DAMAGE_ERRORS = (
     zlib.error,
 )
 
-_MIB = 1024 * 1024
-_GIB = 1024 * _MIB
-
-
-@dataclass(frozen=True)
-class ExtractionLimits:
-    """Bounds on what one archive may produce when it is read or extracted.
-
-    `max_total_bytes` caps the uncompressed bytes of the whole archive,
-    `max_members` the number of members, and `max_ratio` the ratio of
-    uncompressed to compressed bytes. The ratio is only checked once more than
-    `ratio_floor_bytes` have been read, because small files legitimately compress
-    very well. `None` turns a limit off.
-    """
-
-    max_total_bytes: int | None = 16 * _GIB
-    max_members: int | None = 100_000
-    max_ratio: float | None = 200.0
-    ratio_floor_bytes: int = 16 * _MIB
-
-
-DEFAULT_EXTRACTION_LIMITS = ExtractionLimits()
-NO_EXTRACTION_LIMITS = ExtractionLimits(
-    max_total_bytes=None, max_members=None, max_ratio=None
-)
-
-
-@dataclass(frozen=True)
-class ArchiveMember:
-    """One file inside an archive.
-
-    `name` is the member name as stored, with `/` separators. `size` is the
-    uncompressed size the archive header claims, or `None` when the format does
-    not record it (`.gz`). `compressed_size` is `None` when unknown. `readable`
-    is false for encrypted members, zip members packed with a compression method
-    Python cannot unpack (such as Deflate64), links and special files, which are
-    yielded without a reader; `reason` then says why.
-    """
-
-    name: str
-    size: int | None
-    mtime: float
-    compressed_size: int | None
-    readable: bool = True
-    reason: str | None = None
-
-
-class BinaryReader(Protocol):
-    """A binary stream that can be read and closed."""
-
-    def read(self, size: int = -1, /) -> bytes:
-        """Return up to `size` bytes, or all that remain for -1."""
-        ...
-
-    def close(self) -> None:
-        """Release the stream."""
-        ...
-
-
-class ExtractionBudget:
-    """Count the members and bytes read from one archive against its limits."""
-
-    def __init__(
-        self,
-        limits: ExtractionLimits,
-        archive_name: str,
-        *,
-        compressed_size: int | None = None,
-    ) -> None:
-        self.limits = limits
-        self.archive_name = archive_name
-        self.compressed_size = compressed_size
-        self.members = 0
-        self.total_bytes = 0
-
-    def add_member(self) -> None:
-        """Record one more member, raising `ExtractionLimitError` past the limit."""
-        self.members += 1
-        max_members = self.limits.max_members
-        if max_members is not None and self.members > max_members:
-            raise ExtractionLimitError(
-                f"{self.archive_name}: more than {max_members:,} members"
-            )
-
-    def add_bytes(self, count: int) -> None:
-        """Record `count` more bytes read, raising past the size or ratio limit."""
-        self.total_bytes += count
-        max_total = self.limits.max_total_bytes
-        if max_total is not None and self.total_bytes > max_total:
-            raise ExtractionLimitError(
-                f"{self.archive_name}: more than {max_total:,} uncompressed bytes"
-            )
-        _check_ratio(
-            self.limits,
-            self.total_bytes,
-            self.compressed_size,
-            self.archive_name,
-        )
-
-
-class LimitedReader:
-    """A read-only binary stream that enforces an `ExtractionBudget`.
-
-    Every read is counted against the budget of the whole archive, and against
-    the member's own compression ratio when `compressed_size` is known.
-    `bytes_read` is the number of bytes this member produced so far.
-    """
-
-    def __init__(
-        self,
-        reader: BinaryReader,
-        budget: ExtractionBudget,
-        *,
-        member_name: str,
-        compressed_size: int | None = None,
-    ) -> None:
-        self._reader = reader
-        self._budget = budget
-        self._member_name = member_name
-        self._compressed_size = compressed_size
-        self.bytes_read = 0
-
-    def read(self, size: int = -1) -> bytes:
-        """Return up to `size` bytes, or all that remain for -1."""
-        data = self._reader.read(size)
-        count = len(data)
-        if count:
-            self.bytes_read += count
-            self._budget.add_bytes(count)
-            _check_ratio(
-                self._budget.limits,
-                self.bytes_read,
-                self._compressed_size,
-                f"{self._budget.archive_name}!/{self._member_name}",
-            )
-        return data
-
-    def readable(self) -> bool:
-        """Return true, as for every stream that can be read."""
-        return True
-
-    def close(self) -> None:
-        """Close the stream of this member."""
-        self._reader.close()
-
-    def __enter__(self) -> LimitedReader:
-        return self
-
-    def __exit__(self, *exc_info: object) -> None:
-        self.close()
-
 
 def archive_format(path: PathLike) -> ArchiveFormat:
     """Return the archive format that the file name of `path` asks for.
 
     Raise `UnsupportedArchiveError` for names that do not end with `.zip`,
-    `.tar.gz`, `.tgz` or `.gz`.
+    `.tar.gz`, `.tgz`, `.gz` or `.7z`. A `.7z` file can be read and not written.
     """
     name = Path(path).name.lower()
     if name.endswith(".zip"):
@@ -220,12 +73,20 @@ def archive_format(path: PathLike) -> ArchiveFormat:
         return "tar.gz"
     if name.endswith(".gz"):
         return "gz"
+    if name.endswith(".7z"):
+        return "7z"
     raise UnsupportedArchiveError(f"Unsupported archive name: {Path(path).name!r}")
 
 
 def is_archive_name(name: str) -> bool:
-    """Return whether `name` ends with `.zip`, `.tar.gz`, `.tgz` or `.gz`."""
+    """Return whether `iter_archive_members` can read a file with this name.
+
+    It ends with `.zip`, `.tar.gz`, `.tgz` or `.gz`. A name that ends with `.7z` counts
+    when py7zr is installed, which comes with the extra `7z`.
+    """
     lowered = name.lower()
+    if lowered.endswith(".7z"):
+        return importlib.util.find_spec("py7zr") is not None
     if lowered.endswith((".zip", ".tgz", ".gz")):
         return True
     return False
@@ -236,28 +97,67 @@ def iter_archive_members(
     *,
     name: str | None = None,
     limits: ExtractionLimits | None = None,
+    only: Collection[str] | None = None,
 ) -> Iterator[tuple[ArchiveMember, LimitedReader | None]]:
-    """Yield every file of a zip, tar.gz or gz archive with a stream of its bytes.
+    """Yield every file of a zip, tar.gz, gz or 7z archive with a stream of its bytes.
 
     `archive` is a path or an open binary file. The format follows `name`, or the
     file name of `archive` when `name` is not given. Directories are left out.
     Members that cannot be read (encrypted zip members, links and special files
-    in tar archives) are yielded with `None` instead of a reader. A reader is
+    in tar and 7z archives) are yielded with `None` instead of a reader. A reader is
     only valid until the next member is requested. Reading past `limits` (by
-    default `DEFAULT_EXTRACTION_LIMITS`) raises `ExtractionLimitError`. A zip
+    default `DEFAULT_EXTRACTION_LIMITS`) raises `ExtractionLimitError`. A zip or 7z
     archive given as a file object must be seekable.
+
+    `only` holds the names of the members to yield. A `.7z` file is then unpacked no
+    further than they need.
+
+    Damaged zip, tar.gz and gz files raise the errors of the standard library. A `.7z`
+    file raises `DamagedArchiveError`, `UnsupportedArchiveError` when encrypted, and
+    `MissingPackageError` without py7zr.
     """
+    if isinstance(only, str):
+        only = [only]
     archive_name = _archive_name(archive, name)
     active_limits = limits if limits is not None else DEFAULT_EXTRACTION_LIMITS
     lowered = archive_name.lower()
     if lowered.endswith(".zip"):
-        yield from _iter_zip(archive, archive_name, active_limits)
+        yield from _iter_zip(archive, archive_name, active_limits, only)
     elif lowered.endswith((".tar.gz", ".tgz")):
-        yield from _iter_tar_gz(archive, archive_name, active_limits)
+        yield from _iter_tar_gz(archive, archive_name, active_limits, only)
     elif lowered.endswith(".gz"):
-        yield from _iter_gz(archive, archive_name, active_limits)
+        yield from _iter_gz(archive, archive_name, active_limits, only)
+    elif lowered.endswith(".7z"):
+        yield from _iter_seven_zip(archive, archive_name, active_limits, only)
     else:
         raise UnsupportedArchiveError(f"Unsupported archive name: {archive_name!r}")
+
+
+def list_archive_members(archive: PathLike) -> Iterator[ArchiveMember]:
+    """Yield what is known of every file of an archive, without reading the files."""
+    if not Path(archive).name.lower().endswith(".7z"):
+        for member, _ in iter_archive_members(archive):
+            yield member
+        return
+    # The list is in one place, so that nothing has to be unpacked.
+    with open_seven_zip_file(archive) as content:
+        yield from content.members
+
+
+def open_seven_zip_file(
+    archive: PathLike | IO[bytes], name: str | None = None
+) -> AbstractContextManager[SevenZipArchive]:
+    """Open a `.7z` file, raising `MissingPackageError` when py7zr is not installed."""
+    try:
+        # py7zr takes a while to import, and only `.7z` files need it.
+        from crawler._archives.seven_zip import open_seven_zip
+    except ImportError as exc:
+        raise MissingPackageError(
+            'Reading .7z files needs py7zr; pip install "folder-crawler[7z]"'
+        ) from exc
+    if isinstance(archive, (str, os.PathLike)):
+        archive = Path(archive)
+    return open_seven_zip(archive, _archive_name(archive, name))
 
 
 def _archive_name(archive: PathLike | IO[bytes], name: str | None) -> str:
@@ -278,7 +178,10 @@ def _compressed_size_of(archive: PathLike | IO[bytes]) -> int | None:
 
 
 def _iter_zip(
-    archive: PathLike | IO[bytes], archive_name: str, limits: ExtractionLimits
+    archive: PathLike | IO[bytes],
+    archive_name: str,
+    limits: ExtractionLimits,
+    only: Collection[str] | None,
 ) -> Iterator[tuple[ArchiveMember, LimitedReader | None]]:
     budget = ExtractionBudget(limits, archive_name)
     with zipfile.ZipFile(archive) as zip_file:
@@ -286,6 +189,8 @@ def _iter_zip(
             if info.is_dir():
                 continue
             budget.add_member()
+            if only is not None and info.filename not in only:
+                continue
             reason = unreadable_reason(info)
             member = ArchiveMember(
                 name=info.filename,
@@ -308,7 +213,10 @@ def _iter_zip(
 
 
 def _iter_tar_gz(
-    archive: PathLike | IO[bytes], archive_name: str, limits: ExtractionLimits
+    archive: PathLike | IO[bytes],
+    archive_name: str,
+    limits: ExtractionLimits,
+    only: Collection[str] | None,
 ) -> Iterator[tuple[ArchiveMember, LimitedReader | None]]:
     budget = ExtractionBudget(
         limits, archive_name, compressed_size=_compressed_size_of(archive)
@@ -318,13 +226,15 @@ def _iter_tar_gz(
             if info.isdir():
                 continue
             budget.add_member()
+            if only is not None and info.name not in only:
+                continue
             member = ArchiveMember(
                 name=info.name,
                 size=info.size,
                 mtime=float(info.mtime),
                 compressed_size=None,
                 readable=info.isfile(),
-                reason=None if info.isfile() else "link or special file",
+                reason=None if info.isfile() else LINK_REASON,
             )
             raw_reader = tar_file.extractfile(info) if info.isfile() else None
             if raw_reader is None:
@@ -342,11 +252,16 @@ def _open_tar_stream(archive: PathLike | IO[bytes]) -> tarfile.TarFile:
 
 
 def _iter_gz(
-    archive: PathLike | IO[bytes], archive_name: str, limits: ExtractionLimits
+    archive: PathLike | IO[bytes],
+    archive_name: str,
+    limits: ExtractionLimits,
+    only: Collection[str] | None,
 ) -> Iterator[tuple[ArchiveMember, LimitedReader | None]]:
     compressed_size = _compressed_size_of(archive)
     budget = ExtractionBudget(limits, archive_name, compressed_size=compressed_size)
     budget.add_member()
+    if only is not None and archive_name[: -len(".gz")] not in only:
+        return
     if isinstance(archive, (str, os.PathLike)):
         mtime = Path(archive).stat().st_mtime
     else:
@@ -366,18 +281,16 @@ def _iter_gz(
         )
 
 
-def _check_ratio(
+def _iter_seven_zip(
+    archive: PathLike | IO[bytes],
+    archive_name: str,
     limits: ExtractionLimits,
-    bytes_read: int,
-    compressed_size: int | None,
-    label: str,
-) -> None:
-    max_ratio = limits.max_ratio
-    if max_ratio is None or compressed_size is None:
-        return
-    if bytes_read <= limits.ratio_floor_bytes:
-        return
-    if bytes_read > max_ratio * max(compressed_size, 1):
-        raise ExtractionLimitError(
-            f"{label}: compression ratio above {max_ratio:g} to 1"
-        )
+    only: Collection[str] | None,
+) -> Iterator[tuple[ArchiveMember, LimitedReader | None]]:
+    budget = ExtractionBudget(
+        limits, archive_name, compressed_size=_compressed_size_of(archive)
+    )
+    with open_seven_zip_file(archive, archive_name) as content:
+        for _ in content.members:
+            budget.add_member()
+        yield from content.read(budget, only)

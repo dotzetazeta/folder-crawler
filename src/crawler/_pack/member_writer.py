@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 from typing import get_args
 
-from crawler._archives.reader import BinaryReader
+from crawler._archives.limits import BinaryReader
 from crawler._common.atomic import atomic_path
 from crawler._common.changes import IfExists
 from crawler._common.inputs import check_choice

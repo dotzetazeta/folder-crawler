@@ -133,7 +133,7 @@ for found in crawler.find_in_archives("*.txt"):
 ```
 
 It takes the criteria of `find()` except `contains` and `properties`, and looks into `.zip`, `.tar.gz`,
-`.tgz` and `.gz` files. An archive inside an archive is not opened.
+`.tgz`, `.gz` and `.7z` files. A `.7z` file needs the [extra `7z`](installation.md#extras). An archive inside an archive is not opened.
 
 ## Duplicates
 
@@ -283,6 +283,9 @@ extract("downloads/good.zip", "one", members=["in/one.txt"])
 extract("downloads/good.zip", "large", max_size="50 GB")
 ```
 
+- It reads `.zip`, `.tar.gz`, `.tgz` and `.gz` files, and `.7z` files with the
+  [extra `7z`](installation.md#extras). An encrypted `.7z` file is refused, and so are the
+  few with a compression that py7zr does not know, such as BCJ2 for programs.
 - Existing files stay and are reported in `IncompleteError`, unless `if_exists` says otherwise.
 - A file that would land outside the folder is refused with `UnsafePathError`.
 - Extracting stops past 16 GB, 100,000 files or a compression of 200 to 1, which stops zip bombs.
@@ -399,7 +402,7 @@ from crawler import Crawler
 from crawler import CrawlerError
 from crawler import extract
 
-for archive in Crawler("downloads").find(extensions=["zip", "tar.gz", "gz"]):
+for archive in Crawler("downloads").find(extensions=["zip", "tar.gz", "gz", "7z"]):
     try:
         extract(archive, Path("unpacked", Path(archive).name))
     except CrawlerError as error:
