@@ -4,7 +4,7 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
-## [2.1.0] - Unreleased
+## [2.1.0] - 2026-12-27
 
 `.7z` files can be searched and unpacked, and the code has a folder for each task. Scripts and commands of 2.0 keep
 working.

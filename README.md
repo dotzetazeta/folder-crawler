@@ -1,9 +1,7 @@
 # Crawler
 
 [![Version](https://img.shields.io/pypi/v/folder-crawler.svg?maxAge=86400)](https://pypi.org/project/folder-crawler/)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/dotzetazeta/folder-crawler/blob/main/LICENSE)
 [![Downloads](https://static.pepy.tech/badge/folder-crawler/month)](https://pepy.tech/project/folder-crawler)
-[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/dotzetazeta/folder-crawler/badge)](https://scorecard.dev/viewer/?uri=github.com/dotzetazeta/folder-crawler)
 [![Codecov](https://codecov.io/gh/dotzetazeta/folder-crawler/branch/main/graph/badge.svg)](https://codecov.io/gh/dotzetazeta/folder-crawler)
 [![CI](https://github.com/dotzetazeta/folder-crawler/actions/workflows/ci.yml/badge.svg)](https://github.com/dotzetazeta/folder-crawler/actions/workflows/ci.yml)
 
