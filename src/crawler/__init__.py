@@ -12,19 +12,21 @@ Everything starts with a `Crawler`::
 `crawler.archives`, `crawler.names`, `crawler.python` and `crawler.tools`.
 
 On the command line, `crawler -h` lists the commands.
+
+To read the code, start with `_crawler`. Its methods lead to one folder per task:
+`_find`, `_move`, `_remove`, `_pack`, `_compare`, `_report` and `_python`; `_cli` holds
+the commands. They are built on `_archives`, `_scan` and `_common`. Each folder says in
+its `__init__.py` what its files do.
 """
 
 from __future__ import annotations
 
 import logging
 
-from crawler._archive_search import ArchivedFile
-from crawler._comparison import Comparison
-from crawler._compression import compress
-from crawler._compression import extract
+from crawler._common.defaults import DEFAULT_IGNORE_DIRS
+from crawler._compare.comparison import Comparison
+from crawler._compare.duplicates import DuplicateGroup
 from crawler._crawler import Crawler
-from crawler._defaults import DEFAULT_IGNORE_DIRS
-from crawler._duplicates import DuplicateGroup
 from crawler._exceptions import BundleFormatError
 from crawler._exceptions import CrawlerError
 from crawler._exceptions import DamagedArchiveError
@@ -34,9 +36,12 @@ from crawler._exceptions import IncompleteError
 from crawler._exceptions import MissingPackageError
 from crawler._exceptions import UnsafePathError
 from crawler._exceptions import UnsupportedArchiveError
-from crawler._file_info import FileInfo
-from crawler._properties import read_properties
-from crawler._summary import Summary
+from crawler._find.file_info import FileInfo
+from crawler._find.in_archives import ArchivedFile
+from crawler._find.properties import read_properties
+from crawler._pack.compression import compress
+from crawler._pack.compression import extract
+from crawler._report.summary import Summary
 from crawler._version import __version__
 
 # maildepot 1.1 imports these names from here. New code finds them in the module named.

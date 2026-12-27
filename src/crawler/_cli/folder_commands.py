@@ -8,7 +8,7 @@ import json
 from crawler._cli.options import CommandHelp
 from crawler._cli.options import Commands
 from crawler._cli.options import make_crawler
-from crawler._formatting import human_size
+from crawler._common.sizes import human_size
 
 __all__ = ["register"]
 

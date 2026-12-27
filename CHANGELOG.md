@@ -4,6 +4,33 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [2.1.0] - 2026-12-27
+
+`.7z` files can be searched and unpacked, and the code has a folder for each task. Scripts and commands of 2.0 keep
+working.
+
+### Added
+
+- `extract()`, `find_in_archives()`, `find --inside-archives` and `crawler.archives.iter_archive_members()` read `.7z`
+  files, with the new extra `7z`, which installs [py7zr](https://pypi.org/project/py7zr/). Archives with full paths
+  as names can be read too. `.7z` files are not written.
+- `iter_archive_members(only=...)` yields only the members named, and unpacks a `.7z` file no further than they need.
+- The extra `all` installs all others: `pip install "folder-crawler[all]"`.
+
+### Changed
+
+- The code has one folder for each task, and each folder has a short guide in its `__init__.py`. Nothing changes for
+  scripts and commands: `crawler`, `crawler.archives`, `crawler.names`, `crawler.python` and `crawler.tools` offer
+  the same names as before.
+- `find_in_archives()` names each `.7z` file in `IncompleteError` when the extra `7z` is missing. Before, it passed
+  them over without a word.
+
+### Fixed
+
+- A link that points to itself no longer hides the other files of its folder. `find()` and everything that uses its
+  list, such as `compress()` and `find_duplicates()`, left out some of them and only logged a warning. With
+  `follow_symlinks=True`, `tree()` and `clean_cache()` stopped with an error.
+
 ## [2.0.0] - 2026-12-23
 
 One object, `Crawler`, with plain options instead of helper objects, and errors that name each

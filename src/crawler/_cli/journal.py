@@ -15,7 +15,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import TypedDict
 
-from crawler._atomic import write_text_atomic
+from crawler._common.atomic import write_text_atomic
 from crawler._exceptions import CrawlerError
 
 __all__ = ["Change", "journal_path", "read_changes", "record_change", "write_changes"]

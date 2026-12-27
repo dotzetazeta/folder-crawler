@@ -1,9 +1,7 @@
 # Crawler
 
 [![Version](https://img.shields.io/pypi/v/folder-crawler.svg?maxAge=86400)](https://pypi.org/project/folder-crawler/)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](https://github.com/dotzetazeta/folder-crawler/blob/main/LICENSE)
 [![Downloads](https://static.pepy.tech/badge/folder-crawler/month)](https://pepy.tech/project/folder-crawler)
-[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/dotzetazeta/folder-crawler/badge)](https://scorecard.dev/viewer/?uri=github.com/dotzetazeta/folder-crawler)
 [![Codecov](https://codecov.io/gh/dotzetazeta/folder-crawler/branch/main/graph/badge.svg)](https://codecov.io/gh/dotzetazeta/folder-crawler)
 [![CI](https://github.com/dotzetazeta/folder-crawler/actions/workflows/ci.yml/badge.svg)](https://github.com/dotzetazeta/folder-crawler/actions/workflows/ci.yml)
 
@@ -15,7 +13,7 @@ Find, sort, clean, compare and pack the files of a folder, from Python or the co
 - **Find** files by name, type, size, date, text, properties, or inside archives
 - **Move, copy and rename** them, sorted into subfolders by date or type
 - **Clean up** duplicates, caches and empty folders
-- **Pack** what you found into a `.zip` or `.tar.gz`, and unpack it safely
+- **Pack** what you found into a `.zip` or `.tar.gz`, and unpack those and `.7z` files safely
 - **Lose nothing:** an existing file is not replaced unless you ask, and moves can be undone
 
 ## Install

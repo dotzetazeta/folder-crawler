@@ -150,7 +150,7 @@ def inputs(
         else:
             Path(path).unlink()
 
-    monkeypatch.setattr("crawler._transfer.send2trash", discard)
+    monkeypatch.setattr("crawler._remove.paths.send2trash", discard)
     # Without a pipe, commands such as `compress` take the root.
     terminal = io.StringIO()
     monkeypatch.setattr(terminal, "isatty", lambda: True)
